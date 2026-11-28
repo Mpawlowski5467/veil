@@ -171,15 +171,39 @@ class TestClaude:
         assert report["secret_in_argv"] is False
         assert not launches.exists()
 
-    def test_the_gateway_stops_with_claude(self, fake_claude, data_dir, tmp_path):
+    def test_the_gateway_stops_with_claude(self, fake_claude, data_dir, monkeypatch):
         _, report_file = fake_claude
-        cli.main(["--data-dir", str(data_dir), "claude"])
-        url = json.loads(report_file.read_text())["settings"]["env"][
-            "ANTHROPIC_BASE_URL"
-        ]
+        gateways = []
+        gateway_type = cli.Gateway
+
+        def track_gateway(*args, **kwargs):
+            gateway = gateway_type(*args, **kwargs)
+            gateways.append(gateway)
+            return gateway
+
+        monkeypatch.setattr(cli, "Gateway", track_gateway)
+        assert cli.main(["--data-dir", str(data_dir), "claude"]) == 0
+        assert len(gateways) == 1
+        gateway = gateways[0]
+        # Verify shutdown directly: Windows may time out instead of returning
+        # connection refused when probing a port whose listener has closed.
+        assert gateway._server.socket.fileno() == -1
+        gateway._thread.join(timeout=2)
+        assert not gateway._thread.is_alive()
+        report = json.loads(report_file.read_text())
+        assert report["with_secret"] == 404  # served requests while Claude ran
+        url = report["settings"]["env"]["ANTHROPIC_BASE_URL"]
         conn = http.client.HTTPConnection(url.removeprefix("http://"), timeout=2)
-        with pytest.raises(ConnectionRefusedError):
-            conn.connect()
+        expected = (
+            (ConnectionRefusedError, TimeoutError)
+            if os.name == "nt"
+            else (ConnectionRefusedError,)
+        )
+        try:
+            with pytest.raises(expected):
+                conn.connect()
+        finally:
+            conn.close()
 
     def test_claudes_exit_code_is_returned(self, fake_claude, data_dir, monkeypatch):
         monkeypatch.setenv("FAKE_CLAUDE_EXIT", "3")

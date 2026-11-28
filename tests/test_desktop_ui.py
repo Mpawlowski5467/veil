@@ -33,8 +33,12 @@ def window(tmp_path):
 
 def pump(window, until):
     deadline = time.monotonic() + 3
-    while not until():
+    while True:
+        # Mapping and geometry events may still be queued even when the last
+        # application timer is already clear.
         window.root.update()
+        if until():
+            return
         if time.monotonic() >= deadline:
             pytest.fail("native UI did not complete its background action")
         time.sleep(0.01)
@@ -585,17 +589,24 @@ def test_preview_reflows_without_losing_text_or_restoring_editable_output(window
     window.source.insert("1.0", "jane@example.com")
     window.root.update()
     window._set_output("[EMAIL_1]")
-    for width, wide in ((1160, True), (840, False), (1160, True)):
-        # Some macOS window managers constrain geometry to a narrow work area.
-        # A temporary minimum ensures both actual layouts are exercised.
+    wide_width = min(1160, window.root.winfo_screenwidth())
+    max_height = window.root.maxsize()[1]
+    for width, wide in ((wide_width, True), (840, False), (wide_width, True)):
+        # Aqua may keep a window at its previous zoomed width. Constrain this
+        # test window within the screen, then check the actual pane breakpoint.
         window.root.minsize(width, 640)
+        window.root.maxsize(width, max_height)
         window.root.geometry(f"{width}x760")
         pump(
             window,
-            lambda width=width, wide=wide: (
-                window.root.winfo_width() == width
+            lambda wide=wide: (
+                (window.preview_panes.winfo_width() >= 700) is wide
                 and window.preview_wide is wide
                 and window.layout_timer is None
+                and window.source.winfo_ismapped()
+                and window.output.winfo_ismapped()
+                and window.original_pane.winfo_width() > 1
+                and window.result_pane.winfo_width() > 1
             ),
         )
         original, result = window.original_pane, window.result_pane
@@ -633,7 +644,14 @@ def test_readonly_result_is_keyboard_reachable_and_stays_readonly(window):
     window.reduce_motion.set(True)
     window.show_page("Masking preview")
     window.root.deiconify()
-    pump(window, lambda: window.layout_timer is None)
+    pump(
+        window,
+        lambda: (
+            window.source.winfo_ismapped()
+            and window.output.winfo_ismapped()
+            and window.layout_timer is None
+        ),
+    )
     window._set_output("[EMAIL_1]")
     current = window.source
     visited = set()
