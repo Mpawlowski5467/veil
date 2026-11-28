@@ -8,8 +8,9 @@ Windows background service management is explicitly outside the current scope.
 
 ## Automated candidate checks
 
-- Full Linux suites on Python 3.10–3.14, lint, formatting, both type checkers.
-- Native macOS/Linux/Windows suites on Python 3.10 and 3.14, including private
+- Full Linux suites on Python 3.11–3.14, lint, formatting, both type checkers;
+  separate installed base/PDF suites on Python 3.10 on all three platforms.
+- Native macOS/Linux/Windows suites on Python 3.11 and 3.14, including private
   storage, Unicode registration, mask/restore, forgetting, skill install/remove,
   Codex setup/undo, protocol regressions, clipboard, and clean wheel installs.
 - Separate Windows installed-wheel checks under two ordinary local accounts,
@@ -25,6 +26,7 @@ Windows background service management is explicitly outside the current scope.
 - Reproduce the separate [detection challenges](detection-challenge.md), retaining
   their documented misses and false positives rather than removing difficult cases.
 - Run the local preview browser checks, report allowlist tests, and both adapters’ restart/concurrency/recovery scenarios.
+- Run native Tk event-loop and tray checks on macOS/Linux/Windows, Python 3.14.
 
 CI uploads wheel/source distributions as `veil-distributions-from-*`. These are review
 artifacts, not a PyPI release. Download artifacts only from the intended commit's

@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import plistlib
 import shutil
 import socket
 import subprocess
@@ -38,6 +39,14 @@ def main() -> None:
         manifest = json.loads(
             (app / "Contents/Resources/build-manifest.json").read_text()
         )
+        with (app / "Contents/Info.plist").open("rb") as source:
+            info = plistlib.load(source)
+        assert manifest["source_git_tree_state"] == "clean"
+        assert all(
+            info[key] == value for key, value in manifest["bundle_versions"].items()
+        )
+        assert info["VeilReleaseVersion"] == manifest["version"]
+        checks.append("bundle_release_and_source_provenance")
         hostile = root / "hostile"
         hostile.mkdir()
         (hostile / "veil.py").write_text(
@@ -248,6 +257,9 @@ def main() -> None:
             "version": manifest["version"],
             "architecture": manifest["architecture"],
             "source_sha256": manifest["source_sha256"],
+            "source_git_commit": manifest["source_git_commit"],
+            "source_git_tree_state": manifest["source_git_tree_state"],
+            "bundle_versions": manifest["bundle_versions"],
             "scope": "fictional_relocated_bundle_only",
             "checks": checks,
             "microphone": "not_opened",

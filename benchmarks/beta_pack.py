@@ -17,6 +17,8 @@ FILES = (
     ("beta/workspace/contact.txt", "workspace/contact.txt"),
     ("beta/workspace/example.py", "workspace/example.py"),
     ("beta/workspace/example.env", "workspace/example.env"),
+    ("docs/openai-integration.md", "docs/openai-integration.md"),
+    ("docs/upgrading.md", "docs/upgrading.md"),
     ("LICENSE", "LICENSE"),
 )
 

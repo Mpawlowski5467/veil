@@ -133,7 +133,9 @@ class DesktopWindow:
         modifier = "Command" if sys.platform == "darwin" else "Control"
         shortcut = "⌘" if sys.platform == "darwin" else "Ctrl+"
         file_menu.add_command(
-            label="Close window", command=self.close, accelerator=shortcut + "W"
+            label="Close window",
+            command=self._close_focused_window,
+            accelerator=shortcut + "W",
         )
         menu.add_cascade(label="File", menu=file_menu)
         edit = self.tk.Menu(menu, tearoff=False)
@@ -171,6 +173,14 @@ class DesktopWindow:
         self.root.bind(f"<{modifier}-comma>", lambda _: self.show_page("Settings"))
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.close)
+
+    def _close_focused_window(self) -> None:
+        focus = self.root.focus_get()
+        window = focus.winfo_toplevel() if focus is not None else self.root
+        if window is self.root:
+            self.close()
+        else:
+            window.destroy()
 
     def _styles(self) -> None:
         style = self.ttk.Style(self.root)
@@ -624,6 +634,7 @@ class DesktopWindow:
         self.root.bind("<MouseWheel>", self._scroll)
         self.root.bind("<Button-4>", self._scroll)
         self.root.bind("<Button-5>", self._scroll)
+        self.root.bind("<FocusIn>", self._reveal_focus, add="+")
 
     def _resize_content(self, event: Any = None) -> None:
         if self.closed:
@@ -667,6 +678,25 @@ class DesktopWindow:
                 else -int(event.delta)
             )
         self.viewport.yview_scroll(amount, "units")
+
+    def _reveal_focus(self, event: Any) -> None:
+        """Keep keyboard focus visible inside the scrolling page."""
+        widget = event.widget
+        if self.closed or not str(widget).startswith(str(self.content) + "."):
+            return
+        top = widget.winfo_rooty() - self.viewport.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        visible = self.viewport.winfo_height()
+        offset = 0
+        if top < 0:
+            offset = top - 24
+        elif bottom > visible:
+            # A text field may be taller than the viewport; show its top.
+            offset = min(top - 24, bottom - visible + 24)
+        if offset:
+            self.scroll_restore = None
+            position = self.viewport.canvasy(0) + offset
+            self.viewport.yview_moveto(position / max(1, self.content.winfo_height()))
 
     def _page(self, name: str, title: str, description: str) -> Any:
         page = self._frame(self.content, color=_BG)
@@ -804,7 +834,10 @@ class DesktopWindow:
             font=(self.font, 12),
             spacing1=3,
             spacing3=3,
-            highlightthickness=0,
+            highlightthickness=1,
+            highlightbackground=_BG,
+            highlightcolor=_TEAL,
+            takefocus=True if readonly else "",
             undo=not readonly,
             state="disabled" if readonly else "normal",
         )
@@ -1696,6 +1729,10 @@ class DesktopWindow:
             output.configure(state="normal")
             output.insert("1.0", value)
             output.configure(state="disabled")
+            modifier = "Command" if sys.platform == "darwin" else "Control"
+            window.bind(f"<{modifier}-w>", lambda _: window.destroy())
+            window.bind("<Escape>", lambda _: window.destroy())
+            output.focus_set()
             self.notice.set("Local diagnostics are ready.")
 
         self.submit(self.controller.diagnostics, "Running local diagnostics…", show)

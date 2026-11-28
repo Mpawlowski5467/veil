@@ -2,6 +2,7 @@
 
 import gc
 import os
+import sys
 import threading
 import time
 
@@ -620,3 +621,138 @@ def test_native_view_menu_switches_pages_without_running_gateway(window):
     assert window.current_page == "Settings"
     assert not window.pending
     assert not window.controller.directory.exists()
+
+
+def descendants(widget):
+    for child in widget.winfo_children():
+        yield child
+        yield from descendants(child)
+
+
+def test_readonly_result_is_keyboard_reachable_and_stays_readonly(window):
+    window.reduce_motion.set(True)
+    window.show_page("Masking preview")
+    window.root.deiconify()
+    pump(window, lambda: window.layout_timer is None)
+    window._set_output("[EMAIL_1]")
+    current = window.source
+    visited = set()
+    while str(current) not in visited:
+        visited.add(str(current))
+        current = current.tk_focusNext()
+    assert str(window.output) in visited
+    assert not any(
+        str(item).startswith(str(window.pages["Settings"])) for item in visited
+    )
+    window.output.event_generate("<<SelectAll>>")
+    assert window.output.get("sel.first", "sel.last").strip() == "[EMAIL_1]"
+    window.output.insert("end", "must not be editable")
+    assert window.output.get("1.0", "end-1c") == "[EMAIL_1]"
+
+
+def test_keyboard_focus_scrolls_offscreen_settings_control_into_view(window):
+    window.reduce_motion.set(True)
+    window.root.geometry("840x640")
+    window.show_page("Settings")
+    window.root.deiconify()
+    pump(window, lambda: window.layout_timer is None)
+    entry = next(
+        item
+        for item in descendants(window.pages["Settings"])
+        if item.winfo_class() == "TEntry"
+        and str(item.cget("textvariable")) == str(window.private)
+    )
+    window.root.focus_force()
+    entry.focus_set()
+    pump(window, lambda: window.root.focus_get() is entry)
+    window.root.update()
+    top = window.viewport.winfo_rooty()
+    assert entry.winfo_rooty() >= top
+    assert (
+        entry.winfo_rooty() + entry.winfo_height()
+        <= top + window.viewport.winfo_height()
+    )
+    assert window.viewport.yview()[0] > 0
+    window.provider_choice.focus_set()
+    pump(window, lambda: window.root.focus_get() is window.provider_choice)
+    window.root.update()
+    assert window.provider_choice.winfo_rooty() >= top
+
+
+@pytest.mark.parametrize("close_with", ["shortcut", "escape", "menu"])
+def test_diagnostics_is_readonly_and_closes_without_closing_controls(
+    window, monkeypatch, close_with
+):
+    monkeypatch.setattr(window.controller, "diagnostics", lambda: '{"ready": true}')
+    window.root.deiconify()
+    window.root.focus_force()
+    window._diagnostics()
+    window._receive()
+    pump(window, lambda: window.notice.get() == "Local diagnostics are ready.")
+    dialog = next(
+        item
+        for item in window.root.winfo_children()
+        if item.winfo_class() == "Toplevel"
+    )
+    output = next(item for item in descendants(dialog) if item.winfo_class() == "Text")
+    window.root.update()
+    assert dialog.focus_lastfor() is output
+    # Activate the dialog independently of the desktop's window focus policy.
+    output.focus_force()
+    assert window.root.tk.call("tk::FocusOK", str(output)) == 1
+    assert str(output.cget("state")) == "disabled"
+    output.event_generate("<<SelectAll>>")
+    assert output.get("sel.first", "sel.last").strip() == '{"ready": true}'
+    if close_with == "menu":
+        menu = window.root.nametowidget(window.root.cget("menu"))
+        file_menu = window.root.nametowidget(menu.entrycget("File", "menu"))
+        file_menu.invoke("Close window")
+    else:
+        modifier = "Command" if sys.platform == "darwin" else "Control"
+        output.event_generate(
+            f"<{modifier}-w>" if close_with == "shortcut" else "<Escape>"
+        )
+    pump(window, lambda: not dialog.winfo_exists())
+    assert not window.closed
+    assert window.root.winfo_exists()
+    assert not window.controller.directory.exists()
+
+
+def test_reduced_motion_toggle_cancels_running_animation_and_transition(window):
+    release = threading.Event()
+    window.show_page("Settings")
+    window.submit(lambda: release.wait(3), "Working")
+    try:
+        assert window.animation is not None
+        assert window.transition is not None
+        window.reduce_motion.set(True)
+        window._motion_changed()
+        assert window.animation is None
+        assert window.transition is None
+        assert window.viewport.coords(window.content_window) == [0.0, 0.0]
+        assert float(window.loader.itemcget(window.arc, "extent")) > 0
+        window.reduce_motion.set(False)
+        window._motion_changed()
+        assert window.animation is not None
+    finally:
+        release.set()
+
+
+def test_audio_picker_failure_and_cancel_preserve_input(window, monkeypatch):
+    def fail(_):
+        raise SettingsError("Choose a supported local audio file.")
+
+    monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "")
+    monkeypatch.setattr(window.controller, "import_audio", fail)
+    window.source.insert("1.0", "unfinished input")
+    window._set_output("current output")
+    window._import_audio()
+    assert not window.pending
+    assert window.output.get("1.0", "end-1c") == "current output"
+    monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "/voice.wav")
+    window._import_audio()
+    window._receive()
+    pump(window, lambda: not window.pending)
+    assert window.source.get("1.0", "end-1c") == "unfinished input"
+    assert window.output.get("1.0", "end-1c") == ""
+    assert window.notice.get() == "Choose a supported local audio file."

@@ -1,6 +1,6 @@
 # Independent security review handoff
 
-Prepared 2026-10-03. **An independent reviewer has not yet been engaged.**
+Updated 2026-11-28. **An independent reviewer has not yet been engaged.**
 Agent audits, passing tests, and this document do not close that release gate.
 Private vulnerability reporting is enabled for the repository; use the
 [private report form](https://github.com/Mpawlowski5467/veil/security/advisories/new)
@@ -14,6 +14,11 @@ The published baseline is **0.6.0b2**, tag `v0.6.0b2`, commit
 the wheel, source distribution, fictional beta exercises, and `SHA256SUMS`.
 The tag must remain immutable. Subsequent fixes live on `main` until released;
 record their full commit ID separately from the installed version string.
+
+The current local candidate is **1.0.0rc1**. Review its final source commit,
+wheel checksum, dependency lock, and build manifest together. The published b2
+assets do not contain the candidate fixes. Use Python 3.11–3.14 for the full
+development lock; base/PDF/names installs retain separate Python 3.10 support.
 
 In a fresh checkout of the chosen commit:
 
@@ -105,6 +110,61 @@ An outside reviewer should reproduce the old behavior at the pinned baseline
 and independently retest the updated commit. This audit does not assert that
 all request, storage, stream, or authentication defects have been found, and
 does not close the independent-review gate.
+
+## Internal release validation, 2026-11-28
+
+This is maintainer-side agent validation on macOS, using fictional fixtures.
+It is not an independent security assessment. The targeted gateway, storage,
+secret, review, hook, verification, and diagnostics selection passed **847 tests**
+with three platform-specific skips. Dependency follow-up passed **117 tests**,
+plus **5 native macOS OCR tests** with generated PNG/PDF/TIFF inputs and malformed
+or blank files. Native desktop/menu-bar tests and real speech-model inference
+were not run in that selection. Local-name integration tests passed **18 tests**;
+their tiny locally trained model does not establish real-world name accuracy.
+
+The immutable leak benchmark retained its baseline: review mode held 11 of 52
+requests and exposed no labelled values in requests allowed upstream. The
+separately authored 44-request challenge retained **10 exposed annotations in
+ready requests** with review, or **8 with exact fixture registrations**, for
+both adapters. Those are the documented bare code-shaped password defaults,
+unknown cookie name, unregistered names, and a case variant of an exact
+registration. They remain misses, not masking successes; see
+[per-case limitations](detection-challenge.md). No corpus labels were changed.
+
+The first current-interpreter dependency audit returned 76 entries across five
+packages, representing 75 distinct advisory ID/alias groups after a duplicate
+certifi entry was removed. The lock was updated to the minimum reviewed fixes:
+
+| Package | Updated lock | Maintainer evidence |
+| --- | --- | --- |
+| Pillow | 13.0.0 | [Security fixes and Python 3.10 removal](https://pillow.readthedocs.io/en/stable/releasenotes/13.0.0.html) |
+| pypdf | 6.21.4 | [Security release](https://github.com/py-pdf/pypdf/releases/tag/6.21.4) |
+| filelock | 4.2.1 | [Security release](https://github.com/tox-dev/filelock/releases/tag/4.2.1) |
+| certifi | 2026.10.18 | [Revoked-root removal](https://github.com/certifi/python-certifi/security/advisories/GHSA-6q48-6c7w-9gw2) |
+| setuptools | 84.1.0 | [Path-validation fixes](https://setuptools.pypa.io/en/latest/history.html#v84-1-0) |
+| PyAV | 18.1.1 on Python 3.11; 19.0.2 on 3.12–3.14 | [18.1.1](https://github.com/PyAV-Org/PyAV/releases/tag/v18.1.1), [19.0.2](https://github.com/PyAV-Org/PyAV/releases/tag/v19.0.2) |
+
+PyAV's previous 18.1.0/19.0.1 pins were yanked for an audio-decoder double-free;
+the initial vulnerability database result did not report this. The final audit
+queried every **89 registry package/version pairs** in the lock, including dev
+dependencies and alternate Python branches, and returned **no known
+vulnerabilities** in the database used that day. Public package metadata also
+reported no yanked pinned versions. These are database observations, not a
+claim that all dependencies are free of vulnerabilities.
+
+Pillow and filelock fixes require Python 3.11. Desktop/OCR/tray/voice extras now
+fail dependency resolution on Python 3.10 instead of installing the vulnerable
+versions. Dependency-free core, PDF, and names installations remain available
+on Python 3.10. The all-extras lock targets 3.11–3.14 because onnxruntime has no
+3.15 wheels. Direct extra requirements carry the security minimums into wheel
+installs as well as the development lock.
+
+The validation directory includes a public-metadata license inventory and the
+existing macOS builder collects bundled dependency notices. These identify
+declared licenses; they do not close license-completeness or model-redistribution
+review. No pretrained name model was installed for this validation and no model
+or private dataset was downloaded. Independent model choice, language/code
+quality, latency/memory measurements, and license decisions remain open.
 
 ## Known gaps and evidence to obtain
 

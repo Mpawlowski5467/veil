@@ -12,6 +12,12 @@
   diagnostics, and distinguish Codex subcommands from prompt/file arguments.
 - Refine the desktop with native macOS controls, a compact sidebar, quieter
   colors, simpler status and settings summaries, and responsive preview panes.
+- Keep masked output and diagnostics reachable by keyboard, reveal focused
+  Settings controls, and close diagnostics independently of the main window.
+- Update vulnerable PDF/image/audio/runtime dependencies. Desktop, tray, OCR,
+  and voice extras now require Python 3.11; the base and PDF retain Python 3.10.
+- Record exact source provenance and consistent candidate/build versions in
+  Mac artifacts; reject mismatched installed wheels before packaging.
 
 ### 1.0.0rc1 — feature freeze and local macOS candidate
 

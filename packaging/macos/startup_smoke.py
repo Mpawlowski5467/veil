@@ -246,6 +246,8 @@ def main() -> None:
     report = {
         "version": manifest["version"],
         "source_sha256": manifest["source_sha256"],
+        "source_git_commit": manifest.get("source_git_commit"),
+        "source_git_tree_state": manifest.get("source_git_tree_state"),
         "scope": "installed_app_real_launchd_disposable_fictional_data",
         "checks": checks,
         "temporary_registration_removed": cleaned,

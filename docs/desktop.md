@@ -5,7 +5,7 @@ These additions are in the 1.0 plan and source checkout, not the published
 
 ## Open the controls
 
-Install the checkout into a persistent environment:
+Install the checkout into a persistent environment with Python 3.11 or newer:
 
 ```bash
 python -m pip install '.[desktop]'

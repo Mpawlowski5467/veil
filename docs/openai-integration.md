@@ -40,7 +40,7 @@ OpenAI documents [custom providers](https://learn.chatgpt.com/docs/config-file/c
 
 ## Codex desktop: setup and recovery
 
-Install the optional desktop tools from the checkout:
+Install the optional desktop tools from the checkout with Python 3.11 or newer:
 
 ```bash
 python -m pip install '.[desktop]'
@@ -48,8 +48,9 @@ veil setup codex
 ```
 
 The base library still has no runtime dependencies. The `desktop` extra adds
-`tomlkit` to parse and edit TOML without discarding unrelated settings/comments,
-including on Python 3.10. Development checkouts installed with `uv sync` also
+`tomlkit` to parse and edit TOML without discarding unrelated settings/comments.
+The candidate desktop extra also includes current Pillow and requires Python
+3.11 or newer. Development checkouts installed with `uv sync` also
 include it; use `uv run veil ...` for the commands below.
 
 Setup chooses `~/.codex/config.toml`, or `$CODEX_HOME/config.toml` when set.

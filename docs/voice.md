@@ -6,6 +6,8 @@ English text, which you review and mask using your existing Veil rules.
 
 ## Install and set up
 
+Use Python 3.11 or newer for the patched audio/runtime dependencies.
+
 ```bash
 python -m pip install '.[desktop,voice]'
 veil voice setup

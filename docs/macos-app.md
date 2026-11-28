@@ -89,9 +89,13 @@ behavior with fictional data, and removes the registration afterward. It does
 not log out or reboot the Mac, or change the normal Veil startup setting.
 
 The app carries project/Python/dependency notices and `build-manifest.json`
-under `Contents/Resources`. The manifest records versions and a SHA-256 digest
-of the installed Veil package contents; it is not a Git commit or reproducible
-binary-build claim. The app uses a fixed console helper for known workers,
+under `Contents/Resources`. The manifest records dependency versions, the exact
+Git commit and tree state, and a SHA-256 digest of the installed Veil package.
+Packaging refuses an installed wheel whose files differ from the checkout, and
+the relocated smoke requires a clean committed tree. The numeric Apple bundle
+build number comes from the commit count; `VeilReleaseVersion` retains the exact
+candidate version. These checks establish source provenance, not reproducible
+binary builds. The app uses a fixed console helper for known workers,
 without exposing a general Python evaluation command.
 Frozen gateway helpers allow up to 30 seconds for first-launch validation;
 startup failures still clean up only the newly launched child.
