@@ -504,6 +504,10 @@ class DesktopWindow:
 
         surface.bind("<Configure>", resize)
         body.bind("<Configure>", resize)
+        # Give the embedded body room to map before its first Configure event.
+        # A 1px canvas cannot display a window starting at y=18, which can leave
+        # hidden pages permanently collapsed when they are first shown.
+        resize()
         return body
 
     def _button(

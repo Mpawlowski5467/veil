@@ -34,8 +34,9 @@ The follow-up fixes multiline/escaped secret detection, active-session retention
 malformed gateway readiness proofs, and Codex argument classification. The
 native desktop now has quiet macOS controls, responsive preview panes, visible
 keyboard focus, automatic scrolling to focused controls, and independently
-closable diagnostics. Native Tk tests passed **36** checks; tray tests passed
-**3**, including the real macOS template image.
+closable diagnostics. Card geometry is initialized before mapping to prevent
+blank preview fields on first navigation. Native Tk tests passed **36** checks;
+tray tests passed **3**, including the real macOS template image.
 
 - Full Python 3.14.6 non-live suite: **8,130 passed, 176 skipped, 72 deselected**.
 - Python 3.10.21 base/PDF suite: **8,085 passed, 221 skipped, 72 deselected**.

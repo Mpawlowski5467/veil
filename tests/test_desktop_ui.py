@@ -40,8 +40,68 @@ def pump(window, until):
         if until():
             return
         if time.monotonic() >= deadline:
-            pytest.fail("native UI did not complete its background action")
+            pytest.fail(
+                "native UI did not complete its background action: "
+                f"{geometry_snapshot(window)}"
+            )
         time.sleep(0.01)
+
+
+def geometry_snapshot(window):
+    """Include layout evidence on failure, without text or configuration values."""
+    try:
+        widgets = {}
+        snapshot = {
+            "state": window.root.state(),
+            "geometry": window.root.geometry(),
+            "page": window.current_page,
+            "preview_wide": window.preview_wide,
+            "layout_timer": window.layout_timer,
+            "viewport_yview": window.viewport.yview(),
+            "widgets": widgets,
+        }
+        for name in (
+            "root",
+            "viewport",
+            "content",
+            "preview_panes",
+            "original_pane",
+            "result_pane",
+            "source",
+            "output",
+        ):
+            widget = getattr(window, name)
+            while str(widget) not in widgets:
+                widgets[str(widget)] = {
+                    "name": name,
+                    "class": widget.winfo_class(),
+                    "xy": (widget.winfo_x(), widget.winfo_y()),
+                    "size": (widget.winfo_width(), widget.winfo_height()),
+                    "requested": (widget.winfo_reqwidth(), widget.winfo_reqheight()),
+                    "mapped": widget.winfo_ismapped(),
+                }
+                if widget is window.root:
+                    break
+                widget = widget.master
+                name += ".parent"
+        return snapshot
+    except window.tk.TclError:
+        return {"closed": window.closed}
+
+
+def show_window(window):
+    # Match run(): initialize the layout, map Overview, then allow navigation.
+    window.root.update_idletasks()
+    window.root.deiconify()
+    pump(
+        window,
+        lambda: (
+            window.root.winfo_ismapped()
+            and window.viewport.winfo_ismapped()
+            and window.viewport.winfo_width() > 1
+            and window.layout_timer is None
+        ),
+    )
 
 
 def test_logo_animates_without_blocking_and_close_cancels_callbacks(window):
@@ -583,9 +643,9 @@ def test_example_masks_in_real_controller_and_stays_until_source_changes(window)
 
 
 def test_preview_reflows_without_losing_text_or_restoring_editable_output(window):
+    show_window(window)
     window.reduce_motion.set(True)
     window.show_page("Masking preview")
-    window.root.deiconify()
     window.source.insert("1.0", "jane@example.com")
     window.root.update()
     window._set_output("[EMAIL_1]")
@@ -641,9 +701,9 @@ def descendants(widget):
 
 
 def test_readonly_result_is_keyboard_reachable_and_stays_readonly(window):
+    show_window(window)
     window.reduce_motion.set(True)
     window.show_page("Masking preview")
-    window.root.deiconify()
     pump(
         window,
         lambda: (

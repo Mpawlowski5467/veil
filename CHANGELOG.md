@@ -14,6 +14,8 @@
   colors, simpler status and settings summaries, and responsive preview panes.
 - Keep masked output and diagnostics reachable by keyboard, reveal focused
   Settings controls, and close diagnostics independently of the main window.
+- Initialize card geometry before first mapping to prevent blank preview fields
+  when opening the page after startup.
 - Update vulnerable PDF/image/audio/runtime dependencies. Desktop, tray, OCR,
   and voice extras now require Python 3.11; the base and PDF retain Python 3.10.
 - Record exact source provenance and consistent candidate/build versions in
