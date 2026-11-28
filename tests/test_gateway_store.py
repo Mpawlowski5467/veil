@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import pytest
 
+from veil import _windows
 from veil.gateway import (
     Settings,
     SettingsError,
@@ -127,21 +128,35 @@ class TestSettings:
 class TestDataFolder:
     def test_created_for_the_owner_only(self, tmp_path):
         folder = prepare_data_dir(tmp_path / "data")
-        assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+        if os.name == "nt":
+            _windows.check_private(folder)
+        else:
+            assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
 
     def test_a_folder_others_can_use_is_refused(self, tmp_path):
-        folder = tmp_path / "data"
-        folder.mkdir(mode=0o755)
-        folder.chmod(0o755)
-        with pytest.raises(SettingsError, match="other users can use it"):
+        folder = prepare_data_dir(tmp_path / "data")
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls", str(folder), "/grant", "*S-1-1-0:(R)"],
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            message = "private Windows folder"
+        else:
+            folder.chmod(0o755)
+            message = "other users can use it"
+        with pytest.raises(SettingsError, match=message):
             prepare_data_dir(folder)
 
     def test_a_symlink_is_refused(self, tmp_path):
-        (tmp_path / "real").mkdir(mode=0o700)
-        (tmp_path / "data").symlink_to(tmp_path / "real")
-        with pytest.raises(SettingsError, match="not a link"):
+        target = prepare_data_dir(tmp_path / "real")
+        (tmp_path / "data").symlink_to(target, target_is_directory=True)
+        message = "private Windows folder" if os.name == "nt" else "not a link"
+        with pytest.raises(SettingsError, match=message):
             prepare_data_dir(tmp_path / "data")
 
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file ownership")
     def test_a_folder_owned_by_someone_else_is_refused(self, tmp_path, monkeypatch):
         folder = tmp_path / "data"
         folder.mkdir(mode=0o700)
@@ -198,7 +213,10 @@ class TestLedger:
         ledger.record_text(f"Hi {NAME} at {EMAIL}", "Hi [PERSON_1] at [EMAIL_1]")
         ledger.record_tool_input("t1", {"to": EMAIL}, {"to": "[EMAIL_1]"})
         ledger.close()
-        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        if os.name == "nt":
+            _windows.check_private(path)
+        else:
+            assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
         raw = b"".join(p.read_bytes() for p in tmp_path.iterdir())
         assert NAME.encode() not in raw
         assert EMAIL.encode() not in raw

@@ -1,12 +1,13 @@
 """Setup must preserve user settings and make rollback safe under later edits."""
 
 import json
+import os
 import stat
 
 import pytest
 import tomlkit
 
-from veil import cli
+from veil import _windows, cli
 from veil.codex_setup import (
     config_path,
     read_receipt,
@@ -14,19 +15,18 @@ from veil.codex_setup import (
     setup_codex,
     undo_codex,
 )
-from veil.gateway import SettingsError
+from veil.gateway import SettingsError, prepare_data_dir
 
 
 @pytest.fixture
 def paths(tmp_path):
-    directory = tmp_path / "veil"
-    directory.mkdir(mode=0o700)
+    directory = prepare_data_dir(tmp_path / "veil")
     return directory, tmp_path / "codex" / "config.toml"
 
 
 def test_setup_and_exact_undo_preserve_comments_settings_and_permissions(paths):
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     original = (
         '# My settings\nmodel = "some-model" # keep me\n'
         'model_provider = "other"\nweb_search = "cached"\n'
@@ -50,7 +50,10 @@ def test_setup_and_exact_undo_preserve_comments_settings_and_permissions(paths):
     backup = config.parent / state["backup"]
     assert backup.read_text() == original
     for path in (config, backup, receipt_path(config)):
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        if os.name == "nt":
+            _windows.check_private(path)
+        else:
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert setup_codex(directory, config, 8485, "chatgpt") == 0
     assert read_receipt(config) == state
     assert len(list(config.parent.glob("*.veil-backup-*"))) == 1
@@ -70,7 +73,7 @@ def test_setup_and_exact_undo_preserve_comments_settings_and_permissions(paths):
 )
 def test_supported_toml_table_layouts(paths, original):
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     config.write_text(original)
     setup_codex(directory, config, 12345, "api-key")
     value = tomlkit.parse(config.read_text()).unwrap()
@@ -124,7 +127,7 @@ def test_new_configuration_removed_on_undo(paths):
 @pytest.mark.parametrize("text", ['SECRET = "do-not-show\n', 'profile = "work"\n'])
 def test_invalid_or_profile_configuration_is_not_changed(paths, text, capsys):
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     config.write_text(text)
     assert (
         cli.main(
@@ -139,7 +142,7 @@ def test_invalid_or_profile_configuration_is_not_changed(paths, text, capsys):
 
 def test_symlink_lock_and_backup_tampering_are_refused(paths):
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     target = config.parent / "real.toml"
     target.write_text('model = "keep"\n')
     config.symlink_to(target)
@@ -178,7 +181,7 @@ def test_custom_codex_home_is_honored(tmp_path, monkeypatch):
 
 def test_undo_preserves_original_crlf_bytes(paths):
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     original = b'# Windows layout\r\nmodel = "keep"\r\n'
     config.write_bytes(original)
     setup_codex(directory, config, 8485, "chatgpt")
@@ -192,7 +195,7 @@ def test_interrupted_install_can_be_undone(paths, monkeypatch, capsys):
     from veil import codex_setup
 
     directory, config = paths
-    config.parent.mkdir()
+    prepare_data_dir(config.parent)
     original = '# keep this\nmodel = "before"\n'
     config.write_text(original)
     write = codex_setup._write

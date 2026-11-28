@@ -62,9 +62,20 @@ No direct API-key, extended-session, or external-user outcome is implied.
 
 The updated CI includes native Tk checks on all three OSes and separate
 Python 3.10 base/PDF installation checks. A workflow definition is not evidence
-of a successful hosted run. Fresh app, DMG, startup, and install reports must
-match the source commit in their build manifest; the earlier results below
-are retained as historical evidence.
+of a successful hosted run. Follow the [candidate PR checks](https://github.com/Mpawlowski5467/veil/pull/38/checks)
+for the reviewed commit.
+
+The rebuilt Mac candidate at `fb44a1640771ac2ef098295476760674775bfe19`
+passed **12** relocated install/reinstall checks (including offline synthetic
+speech), **6** real disposable launchd checks, and **6** read-only mounted-DMG
+checks. Its temporary LaunchAgent was removed. Existing installation, routing,
+startup settings, and user data were preserved. The standalone GUI opened and
+rendered Overview and Masking preview; complete physical-control and assistive
+technology journeys remain open. No real microphone or reboot was exercised.
+The app is ad-hoc signed and Gatekeeper rejects it; there is no installed
+Developer ID identity. Fresh build/install/startup reports in `dist/macos` must
+identify their own source commit and artifact hashes. Earlier results below
+remain historical evidence.
 
 ### Earlier local pass, 2026-10-15
 

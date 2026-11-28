@@ -139,12 +139,16 @@ jobs:
     env:
       VEIL_NATIVE_UI: "1"
       PYTHONUTF8: "1"
+      # Hosted system Python may omit Tk; managed Python bundles it.
+      UV_MANAGED_PYTHON: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
         with:
           python-version: "3.14"
       - run: uv sync --locked --extra tray
+      - name: Confirm the Python and Tk runtime
+        run: uv run --extra tray python -c "import sys, tkinter; print(sys.version); print('Tk', tkinter.TkVersion)"
       - name: Install a virtual display on Linux
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y xvfb

@@ -1,19 +1,19 @@
 """Managed Codex routing and private configuration generation."""
 
 import json
+import os
 import stat
 from urllib.parse import urlsplit
 
 import pytest
 
-from veil import Shield, cli, codex
-from veil.gateway import Gateway, Sessions
+from veil import Shield, _windows, cli, codex
+from veil.gateway import Gateway, Sessions, prepare_data_dir
 
 
 @pytest.fixture
 def data_dir(tmp_path):
-    directory = tmp_path / "veil"
-    directory.mkdir(mode=0o700)
+    directory = prepare_data_dir(tmp_path / "veil")
     (directory / "config.json").write_text('{"identity":false}')
     return directory
 
@@ -160,7 +160,10 @@ def test_desktop_configuration_is_private_and_uses_selected_auth(data_dir):
         assert "requires_openai_auth = true" in text
         assert "env_key" not in text
         assert gateway.secret in text
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        if os.name == "nt":
+            _windows.check_private(path)
+        else:
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
         # Refreshing the fragment does not append duplicate tables.
         codex.write_configuration(gateway, data_dir)
         assert path.read_text() == text

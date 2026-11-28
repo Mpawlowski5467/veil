@@ -10,9 +10,10 @@ import time
 
 import pytest
 
-from veil import __version__, cli
+from veil import __version__, _windows, cli
 from veil.gateway import SECRET_HEADER, Settings, open_sessions
 from veil.gateway.compat import TESTED_CLAUDE_CODE
+from veil.gateway.config import prepare_data_dir
 
 FAKE_CLAUDE = """#!{python}
 import http.client, json, os, sys, time
@@ -24,7 +25,6 @@ if args == ["--version"]:
     sys.exit(int(os.environ.get("FAKE_CLAUDE_VERSION_EXIT", "0")))
 settings_path = args[args.index("--settings") + 1]
 settings = json.load(open(settings_path))
-mode = os.stat(settings_path).st_mode & 0o777
 env = settings["env"]
 host = urlsplit(env["ANTHROPIC_BASE_URL"]).netloc
 name, _, secret = env["ANTHROPIC_CUSTOM_HEADERS"].splitlines()[-1].partition(": ")
@@ -36,6 +36,14 @@ def status(headers):
     conn.close()
     return code
 
+def private_file(path):
+    if os.name == "nt":
+        from pathlib import Path
+        from veil import _windows
+        _windows.check_private(Path(path))
+        return True
+    return os.stat(path).st_mode & 0o777 == 0o600
+
 report = {{
     "args": args,
     "settings": settings,
@@ -43,14 +51,14 @@ report = {{
     "with_secret": status({{name: secret}}),
     "without_secret": status({{}}),
     "cwd": os.getcwd(),
-    "settings_mode": mode,
+    "settings_private": private_file(settings_path),
     "secret_in_argv": secret in " ".join(sys.argv),
 }}
 report["pid"] = os.getpid()
 launches = os.environ.get("FAKE_CLAUDE_LAUNCHES")
 if launches:
     report["launches"] = {{
-        name: oct(os.stat(os.path.join(launches, name)).st_mode & 0o777)
+        name: private_file(os.path.join(launches, name))
         for name in os.listdir(launches)
     }}
 post = os.environ.get("FAKE_CLAUDE_POST")
@@ -79,10 +87,18 @@ sys.exit(int(os.environ.get("FAKE_CLAUDE_EXIT", "0")))
 
 @pytest.fixture
 def fake_claude(tmp_path, monkeypatch):
-    path = tmp_path / "bin" / "claude"
-    path.parent.mkdir()
-    path.write_text(FAKE_CLAUDE.format(python=sys.executable))
-    path.chmod(0o755)
+    folder = tmp_path / "bin"
+    folder.mkdir()
+    if os.name == "nt":
+        script = folder / "fake_claude.py"
+        script.write_text(FAKE_CLAUDE.format(python=sys.executable), encoding="utf-8")
+        path = folder / "claude.cmd"
+        # Match the executable shim installed by npm on Windows.
+        path.write_bytes(f'@"{sys.executable}" "%~dp0fake_claude.py" %*\r\n'.encode())
+    else:
+        path = folder / "claude"
+        path.write_text(FAKE_CLAUDE.format(python=sys.executable), encoding="utf-8")
+        path.chmod(0o755)
     report = tmp_path / "report.json"
     monkeypatch.setenv("FAKE_CLAUDE_REPORT", str(report))
     monkeypatch.setenv("FAKE_CLAUDE_VERSION", f"{TESTED_CLAUDE_CODE} (Claude Code)")
@@ -92,12 +108,20 @@ def fake_claude(tmp_path, monkeypatch):
     # tests may have set these.
     monkeypatch.delenv("ANTHROPIC_BASE_URL", raising=False)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
+    monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     return path, report
 
 
 @pytest.fixture
 def data_dir(tmp_path):
     return tmp_path / "data"
+
+
+def assert_private(path, mode=0o600):
+    if os.name == "nt":
+        _windows.check_private(path)
+    else:
+        assert stat.S_IMODE(path.stat().st_mode) == mode
 
 
 class TestClaude:
@@ -114,7 +138,7 @@ class TestClaude:
         # The secret is in an owner-only file, never on the command line
         # (other users can read command lines with ps).
         assert report["secret_in_argv"] is False
-        assert report["settings_mode"] == 0o600
+        assert report["settings_private"] is True
         assert not list(data_dir.glob("claude-settings-*.json"))  # removed after
         # The gateway was up, and let in only requests with its secret.
         assert report["with_secret"] == 404
@@ -143,7 +167,7 @@ class TestClaude:
         report = json.loads(report_file.read_text())
         port = report["settings"]["env"]["ANTHROPIC_BASE_URL"].rsplit(":", 1)[1]
         # Owner-only while Claude Code runs, so other terminals can find it.
-        assert report["launches"] == {f"{port}.json": "0o600"}
+        assert report["launches"] == {f"{port}.json": True}
         assert report["secret_in_argv"] is False
         assert not launches.exists()
 
@@ -196,7 +220,7 @@ class TestClaude:
         assert json.loads(fake_claude[1].read_text())["args"]
         cli.main(["--data-dir", str(data_dir), "claude"])
         assert "is newer than" not in capsys.readouterr().err
-        assert (data_dir / "version-warnings").stat().st_mode & 0o777 == 0o600
+        assert_private(data_dir / "version-warnings")
 
     def test_an_older_claude_code_is_told_to_update(
         self, fake_claude, data_dir, monkeypatch, capsys
@@ -249,7 +273,7 @@ class TestClaude:
         self, fake_claude, data_dir, capsys
     ):
         _, report_file = fake_claude
-        data_dir.mkdir(mode=0o700)
+        prepare_data_dir(data_dir)
         (data_dir / "config.json").write_text('{"entites": {}}')
         assert cli.main(["--data-dir", str(data_dir), "claude"]) == 2
         assert "unknown key 'entites'" in capsys.readouterr().err
@@ -264,9 +288,13 @@ class TestClaude:
 
     def test_the_data_folder_is_private(self, fake_claude, data_dir):
         cli.main(["--data-dir", str(data_dir), "claude"])
-        assert stat.S_IMODE(os.stat(data_dir).st_mode) == 0o700
+        assert_private(data_dir, mode=0o700)
 
 
+@pytest.mark.skipif(
+    os.name == "nt",
+    reason="POSIX process signals; Windows forwarding is covered in test_launchers",
+)
 @pytest.mark.parametrize(("name", "expected"), [("SIGTERM", 143), ("SIGHUP", 129)])
 def test_a_termination_signal_is_passed_on_to_claude(
     fake_claude, data_dir, monkeypatch, name, expected
@@ -361,7 +389,6 @@ class TestRefusals:
 
 class TestGateway:
     def test_prints_the_settings_and_keeps_its_secret(self, data_dir, capsys):
-        data_dir.mkdir(mode=0o700)
         stop = threading.Event()
         thread = threading.Thread(
             target=cli.run_gateway,
@@ -374,11 +401,10 @@ class TestGateway:
         stop.set()
         thread.join(5)
         secret = cli.gateway_secret(data_dir)
-        assert stat.S_IMODE(os.stat(data_dir / "gateway-secret").st_mode) == 0o600
+        assert_private(data_dir / "gateway-secret")
         assert cli.gateway_secret(data_dir) == secret  # created once
 
     def test_the_printed_settings_include_the_hooks(self, data_dir, capsys):
-        data_dir.mkdir(mode=0o700)
         done = threading.Event()
         thread = threading.Thread(
             target=cli.run_gateway,
@@ -443,7 +469,7 @@ class TestGateway:
 
 class TestForget:
     def fill(self, data_dir):
-        data_dir.mkdir(mode=0o700, exist_ok=True)
+        prepare_data_dir(data_dir)
         with open_sessions(data_dir, Settings(), {}) as sessions:
             for name in ("s1", "s2"):
                 session = sessions.get(name)
@@ -490,8 +516,7 @@ def test_forget_after_run_isolated_storage_and_cleanup(
 ):
     from veil import cli, codex
 
-    source = tmp_path / "private"
-    source.mkdir(mode=0o700)
+    source = prepare_data_dir(tmp_path / "private")
     config = source / "config.json"
     config.write_text('{"identity":false,"entities":{"PERSON":["Mira Quill"]}}')
     original = config.read_bytes()

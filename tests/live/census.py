@@ -1892,8 +1892,9 @@ def main(argv: list[str] | None = None) -> int:
         if not (kept / "data" / "config.json").is_file():
             print(f"not a census run folder: {kept}", file=sys.stderr)
             return 3
-    for sig in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(sig, signal.default_int_handler)
+    if args.source is None:
+        for sig in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(sig, signal.default_int_handler)
     run_root = kept or Path(tempfile.mkdtemp(prefix="census-"))
     run_root.chmod(0o700)
     data_dir = run_root / "data"

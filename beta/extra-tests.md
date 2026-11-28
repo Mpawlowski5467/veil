@@ -167,7 +167,7 @@ These change more than the basic CLI exercise. Try them only if they are part
 of what you want to test; **Not tried** is fine.
 
 - **Codex desktop:** follow the versioned
-  [desktop setup guide](docs/openai-integration.md).
+  [desktop setup guide](../docs/openai-integration.md).
   This pack already installed the wheel and desktop extra: skip its source-checkout
   `pip install '.[desktop]'` step. From `workspace/`, replace bare `veil` in its
   commands with `../.venv/bin/python -m veil --data-dir ../beta-data` on
@@ -180,7 +180,7 @@ of what you want to test; **Not tried** is fine.
   Undoing routing does not stop a gateway. Native Windows uses a
   foreground gateway; background service management is not supported there.
 - **Veil upgrade/rollback:** follow the
-  [installed-wheel guide](docs/upgrading.md)
+  [installed-wheel guide](../docs/upgrading.md)
   using fictional data and a private backup. Record exact versions and whether
   values still restore. Keep backups and configurations out of feedback.
 

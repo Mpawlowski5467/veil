@@ -13,7 +13,7 @@ from datetime import timedelta
 import pytest
 
 import veil.vault.sqlite as sqlite_module
-from veil import MemoryVault, Shield, ShieldError, SQLiteVault
+from veil import MemoryVault, Shield, ShieldError, SQLiteVault, _windows
 
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(sqlite_module.__file__)))
 
@@ -542,6 +542,10 @@ class TestValidation:
                 vault.purge(30)
 
     def test_newer_layout_is_refused_before_anything_changes(self, path):
+        if os.name == "nt":
+            _windows.create_private(path)
+        else:
+            path.touch(mode=0o600)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "CREATE TABLE vault_meta (key TEXT PRIMARY KEY, value INTEGER)"
