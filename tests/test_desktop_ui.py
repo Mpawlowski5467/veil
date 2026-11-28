@@ -577,6 +577,42 @@ def test_example_masks_in_real_controller_and_stays_until_source_changes(window)
     assert not window.controller.directory.exists()
 
 
+def test_preview_reflows_without_losing_text_or_restoring_editable_output(window):
+    window.reduce_motion.set(True)
+    window.show_page("Masking preview")
+    window.root.deiconify()
+    window.source.insert("1.0", "jane@example.com")
+    window.root.update()
+    window._set_output("[EMAIL_1]")
+    for width, wide in ((1160, True), (840, False), (1160, True)):
+        # Some macOS window managers constrain geometry to a narrow work area.
+        # A temporary minimum ensures both actual layouts are exercised.
+        window.root.minsize(width, 640)
+        window.root.geometry(f"{width}x760")
+        pump(
+            window,
+            lambda width=width, wide=wide: (
+                window.root.winfo_width() == width
+                and window.preview_wide is wide
+                and window.layout_timer is None
+            ),
+        )
+        original, result = window.original_pane, window.result_pane
+        if wide:
+            assert result.winfo_x() >= original.winfo_x() + original.winfo_width()
+            assert result.winfo_y() == original.winfo_y()
+        else:
+            assert result.winfo_x() == original.winfo_x()
+            assert result.winfo_y() >= original.winfo_y() + original.winfo_height()
+        assert (
+            result.winfo_x() + result.winfo_width()
+            <= window.preview_panes.winfo_width()
+        )
+        assert window.source.get("1.0", "end-1c") == "jane@example.com"
+        assert window.output.get("1.0", "end-1c") == "[EMAIL_1]"
+        assert str(window.output.cget("state")) == "disabled"
+
+
 def test_native_view_menu_switches_pages_without_running_gateway(window):
     menu = window.root.nametowidget(window.root.cget("menu"))
     view = window.root.nametowidget(menu.entrycget("View", "menu"))

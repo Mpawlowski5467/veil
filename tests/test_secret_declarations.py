@@ -379,3 +379,113 @@ def test_long_clause_stays_bounded(text):
     Shield().mask(text)
     candidates(text)
     assert time.monotonic() - start < 5
+
+
+@pytest.mark.parametrize("separator", [":\n", "\n: ", "\n:\n", ":\r\n", "\r\n:\r\n"])
+@pytest.mark.parametrize(
+    ("name", "kind"),
+    [
+        ("password", "PASSWORD"),
+        (r"pass\u0077ord", "PASSWORD"),
+        ("apiKey", "API_KEY"),
+        ("access_token", "TOKEN"),
+    ],
+)
+def test_json_credential_whitespace_preserves_valid_json_and_escaped_values(
+    separator, name, kind
+):
+    value = 'fictional "orchard" \\42'
+    encoded = json.dumps(value)[1:-1]
+    source = '{"public":true,"' + name + '"' + separator + '"' + encoded + '"}'
+    decoded_name = json.loads('"' + name + '"')
+    assert json.loads(source)[decoded_name] == value
+    shield = Shield()
+    masked = shield.mask(source)
+    assert masked.text == source.replace(encoded, f"[{kind}_1]")
+    assert json.loads(masked.text) == {"public": True, decoded_name: f"[{kind}_1]"}
+    assert not masked.warnings
+    assert shield.restore(masked.text).text == source
+
+
+@pytest.mark.parametrize(
+    ("source", "value"),
+    [
+        ('password:\n  "fictional orchard 42"\npublic: yes', "fictional orchard 42"),
+        (
+            "'password':\r\n  'fictional orchard 42'\r\npublic: yes",
+            "fictional orchard 42",
+        ),
+        (
+            'database:\n  "password": # local\n    "fictional orchard 42"\n  port: 3',
+            "fictional orchard 42",
+        ),
+        (
+            "servers:\n  - password:\n      'fictional ''orchard'' 42'\n    port: 3",
+            "fictional ''orchard'' 42",
+        ),
+        ("password:\n  'fictional\\'\npublic: yes", "fictional\\"),
+        ('password:\n  "fictional orchard\n42"\npublic: yes', "fictional orchard\n42"),
+        ('password:\n  "fictional orchard 42', "fictional orchard 42"),
+    ],
+)
+def test_yaml_indented_quoted_credentials_preserve_siblings_and_raw_spelling(
+    source, value
+):
+    shield = Shield()
+    masked = shield.mask(source)
+    assert masked.text == source.replace(value, "[PASSWORD_1]")
+    assert not masked.warnings
+    assert shield.restore(masked.text).text == source
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'password:\n"public": "ordinary text"',
+        '"password":\n"public": "ordinary text"',
+        'database:\n  password:\n  "public": "ordinary text"',
+        'servers:\n  - password:\n    "public": "ordinary text"',
+        'password:\n  child: "ordinary text"',
+        'password:\n  "source": "environment"',
+        "password:\n  'source' : 'environment'",
+        'description:\n  "ordinary text"',
+        'print("password:")\n"ordinary text"',
+        '{"password":\nnull,"public":"ordinary text"}',
+        '{"password":\n{"source":"environment"}}',
+        '{"password":\n""}',
+        '{"password":\n"${DB_PASSWORD}"}',
+        'password:\n  ""',
+        'password:\n  "${DB_PASSWORD}"',
+    ],
+)
+def test_newline_fields_do_not_capture_siblings_references_or_unrelated_text(source):
+    assert Shield().mask(source).text == source
+
+
+@pytest.mark.parametrize("api", ["anthropic", "openai"])
+@pytest.mark.parametrize("review", [False, True])
+@pytest.mark.parametrize("make_request", [body, tool_result])
+@pytest.mark.parametrize(
+    "source",
+    [
+        '{"password":\n"' + K + '"}',
+        '{"password"\n: "' + K + '"}',
+        '{"password":\r\n"' + K + '"}',
+        '{"password"\r\n: "' + K + '"}',
+        'password:\n  "' + K + '"\npublic: yes',
+    ],
+)
+def test_newline_credentials_never_leave_either_adapter(
+    tmp_path, api, review, make_request, source
+):
+    with open_sessions(
+        tmp_path,
+        Settings(identity=False, note=False, secret_review=review),
+        {},
+        api=api,
+    ) as sessions:
+        masker = sessions.get("s").masker
+        sent = json.dumps(masker.mask(make_request(api, source)))
+        assert K not in sent
+        assert "[PASSWORD_1]" in sent
+        assert not masker.review_findings()

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+### Review fixes and native desktop refinement
+
+- Mask multiline JSON secrets and indented quoted YAML secrets, including
+  escaped keys and values, before requests reach a provider.
+- Refresh active gateway sessions once per request so retention cleanup keeps
+  restoration mappings and replay history that are still in use.
+- Reject malformed or oversized gateway readiness proofs without crashing
+  diagnostics, and distinguish Codex subcommands from prompt/file arguments.
+- Refine the desktop with native macOS controls, a compact sidebar, quieter
+  colors, simpler status and settings summaries, and responsive preview panes.
+
 ### 1.0.0rc1 — feature freeze and local macOS candidate
 
 - Freeze the existing desktop, startup, name recognition, PDF, OCR, local voice,

@@ -114,30 +114,47 @@ class TestUserPromptSubmit:
             assert answer["decision"] == "block"
             assert "isn't running" in answer["reason"]
 
-    def test_a_squatter_on_the_port_is_caught(self, monkeypatch):
+    @pytest.mark.parametrize(
+        "body",
+        [
+            b'{"proof": "0000"}',
+            json.dumps({"proof": "\u00e9" * 64}).encode(),
+            b"[" * 1500 + b"]" * 1500,
+            json.dumps(
+                {"proof": hooks.proof("s3cret", "0" * 32), "padding": "x" * 4096}
+            ).encode(),
+        ],
+        ids=["incorrect-proof", "non-ascii-proof", "nested-json", "oversized-proof"],
+    )
+    def test_a_squatter_on_the_port_is_caught(self, monkeypatch, body):
         import http.server
         import threading
 
         class Squatter(http.server.BaseHTTPRequestHandler):
-            def do_GET(self):  # answers anything, but can't know the proof
-                data = b'{"proof": "0000"}'
+            def do_GET(self):
                 self.send_response(200)
-                self.send_header("Content-Length", str(len(data)))
+                self.send_header("Content-Length", str(len(body)))
                 self.end_headers()
-                self.wfile.write(data)
+                self.wfile.write(body)
 
             def log_message(self, *args):
                 pass
 
         server = http.server.HTTPServer(("127.0.0.1", 0), Squatter)
-        threading.Thread(target=server.serve_forever, daemon=True).start()
+        thread = threading.Thread(
+            target=server.serve_forever, kwargs={"poll_interval": 0.01}
+        )
+        thread.start()
         url = f"http://127.0.0.1:{server.server_address[1]}"
         try:
+            # The oversized case has a correct proof, but must still be refused.
+            monkeypatch.setattr(hooks.secrets, "token_hex", lambda _: "0" * 32)
             monkeypatch.setenv("ANTHROPIC_BASE_URL", url)
             monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "x-gateway-secret: s3cret")
             assert hooks.user_prompt_submit({}, url)["decision"] == "block"
         finally:
             server.shutdown()
+            thread.join()
             server.server_close()
 
     def test_nothing_listening_holds_the_prompt_back(self, monkeypatch):
@@ -312,3 +329,8 @@ class TestPolicy:
 def test_the_proof_needs_the_secret():
     assert hooks.proof("a", "n") != hooks.proof("b", "n")
     assert hooks.proof("a", "n") == hooks.proof("a", "n")
+
+
+@pytest.mark.parametrize("url", ["http://[", "http://127.0.0.1:invalid"])
+def test_malformed_proof_endpoint_is_refused(url):
+    assert hooks._gateway_answers(url, "fictional-secret") is False
