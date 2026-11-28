@@ -8,6 +8,7 @@ from datetime import timedelta
 
 import pytest
 
+from veil import _windows
 from veil.gateway import (
     Settings,
     SettingsError,
@@ -127,21 +128,35 @@ class TestSettings:
 class TestDataFolder:
     def test_created_for_the_owner_only(self, tmp_path):
         folder = prepare_data_dir(tmp_path / "data")
-        assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
+        if os.name == "nt":
+            _windows.check_private(folder)
+        else:
+            assert stat.S_IMODE(os.stat(folder).st_mode) == 0o700
 
     def test_a_folder_others_can_use_is_refused(self, tmp_path):
-        folder = tmp_path / "data"
-        folder.mkdir(mode=0o755)
-        folder.chmod(0o755)
-        with pytest.raises(SettingsError, match="other users can use it"):
+        folder = prepare_data_dir(tmp_path / "data")
+        if os.name == "nt":
+            subprocess.run(
+                ["icacls", str(folder), "/grant", "*S-1-1-0:(R)"],
+                capture_output=True,
+                check=True,
+                timeout=15,
+            )
+            message = "private Windows folder"
+        else:
+            folder.chmod(0o755)
+            message = "other users can use it"
+        with pytest.raises(SettingsError, match=message):
             prepare_data_dir(folder)
 
     def test_a_symlink_is_refused(self, tmp_path):
-        (tmp_path / "real").mkdir(mode=0o700)
-        (tmp_path / "data").symlink_to(tmp_path / "real")
-        with pytest.raises(SettingsError, match="not a link"):
+        target = prepare_data_dir(tmp_path / "real")
+        (tmp_path / "data").symlink_to(target, target_is_directory=True)
+        message = "private Windows folder" if os.name == "nt" else "not a link"
+        with pytest.raises(SettingsError, match=message):
             prepare_data_dir(tmp_path / "data")
 
+    @pytest.mark.skipif(os.name != "posix", reason="POSIX file ownership")
     def test_a_folder_owned_by_someone_else_is_refused(self, tmp_path, monkeypatch):
         folder = tmp_path / "data"
         folder.mkdir(mode=0o700)
@@ -198,7 +213,10 @@ class TestLedger:
         ledger.record_text(f"Hi {NAME} at {EMAIL}", "Hi [PERSON_1] at [EMAIL_1]")
         ledger.record_tool_input("t1", {"to": EMAIL}, {"to": "[EMAIL_1]"})
         ledger.close()
-        assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
+        if os.name == "nt":
+            _windows.check_private(path)
+        else:
+            assert stat.S_IMODE(os.stat(path).st_mode) == 0o600
         raw = b"".join(p.read_bytes() for p in tmp_path.iterdir())
         assert NAME.encode() not in raw
         assert EMAIL.encode() not in raw
@@ -265,6 +283,31 @@ class TestLedger:
         assert busy.masked_text("later") == "LATER"
         old.close()
         busy.close()
+
+    def test_replayed_history_is_kept_without_rewriting_entries(
+        self, tmp_path, monkeypatch
+    ):
+        import veil.gateway.store as store
+
+        now = store.time.time()
+        path = tmp_path / "ledger.db"
+        ledger = SQLiteLedger(path, "active")
+        other = SQLiteLedger(path, "maintenance")
+        try:
+            ledger.record_text("restored", "masked")
+            ledger.record_seen("encrypted history")
+            monkeypatch.setattr(store.time, "time", lambda: now + 2 * 86400)
+            ledger.touch()
+            assert other.purge(timedelta(days=1)) == 0
+            assert ledger.masked_text("restored") == "masked"
+            assert ledger.was_seen("encrypted history")
+            monkeypatch.setattr(store.time, "time", lambda: now + 4 * 86400)
+            assert other.purge(timedelta(days=1)) == 2
+            assert ledger.masked_text("restored") is None
+            assert not ledger.was_seen("encrypted history")
+        finally:
+            ledger.close()
+            other.close()
 
 
 class TestSessions:
@@ -361,6 +404,44 @@ class TestSessions:
         monkeypatch.setattr(sqlite_vault.time, "time", lambda: now + 3 * 86400)
         with open_sessions(tmp_path, Settings(retention_days=1), {}) as fresh:
             assert fresh.get("old").shield.restore("[EMAIL_1]").text == "[EMAIL_1]"
+
+    @pytest.mark.parametrize("api", ["anthropic", "openai"])
+    def test_cached_requests_keep_mappings_and_history_across_shared_store_purge(
+        self, tmp_path, monkeypatch, api
+    ):
+        import veil.gateway.store as store
+
+        now = store.time.time()
+        settings = Settings(retention_days=1, note=False)
+        body = (
+            {"input": EMAIL}
+            if api == "openai"
+            else {"messages": [{"role": "user", "content": EMAIL}]}
+        )
+        with open_sessions(tmp_path, settings, {}, api=api) as first:
+            with first.use("active") as active, first.use("stale") as stale:
+                expected = active.masker.mask(body)
+                stale.masker.mask(body)
+                for session in (active, stale):
+                    session.ledger.record_text(EMAIL, "[EMAIL_1]")
+                    session.ledger.record_seen("encrypted history")
+
+            monkeypatch.setattr(store.time, "time", lambda: now + 2 * 86400)
+            with first.use("active") as reused:
+                assert reused is active
+                assert reused.masker.mask(body) == expected
+                assert len(reused.shield.vault) == 1  # no new mappings
+                # No reply is recorded: the request alone keeps the old ledger.
+                with open_sessions(tmp_path, settings, {}, api=api) as second:
+                    assert active.shield.restore("[EMAIL_1]").text == EMAIL
+                    assert active.ledger.masked_text(EMAIL) == "[EMAIL_1]"
+                    assert active.ledger.was_seen("encrypted history")
+                    assert (
+                        second.get("active").shield.restore("[EMAIL_1]").text == EMAIL
+                    )
+                    assert stale.shield.vault.items() == []
+                    assert stale.ledger.masked_text(EMAIL) is None
+                    assert not stale.ledger.was_seen("encrypted history")
 
 
 def _open_ledger(args):

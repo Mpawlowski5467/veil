@@ -123,7 +123,9 @@ _BASE64_ENCODING = re.compile(r'(?i:"encoding"[ \t\r\n]*:[ \t\r\n]*"base64(?:url
 _BASE64_TEXT = re.compile(r"[A-Za-z0-9_+/-]+={0,2}\Z")
 _PAYLOAD_SUFFIX = re.compile(r"(?:[_.-](?i:payload)|Payload)\Z")
 _JSON_VALUE_START = re.compile(r'[ \t\r\n]*"')
-_JSON_KEY = re.compile(r'"(?P<name>(?:[^"\\\r\n]|\\[^\r\n]){1,512})"[ \t]*:[ \t]*')
+_JSON_KEY = re.compile(
+    r'"(?P<name>(?:[^"\\\r\n]|\\[^\r\n]){1,512})"[ \t\r\n]*:[ \t\r\n]*'
+)
 # A key and string value inside stringified JSON: the same backslash run escapes
 # each quote, e.g. {\"password\": \"...\"} in a Lambda event or HAR body. The
 # leading literal backslash keeps the scan fast; the lookbehind after it makes
@@ -169,6 +171,11 @@ _BLOCK_HEADER = re.compile(
     r"(?P<quote>[\"']?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})(?P=quote)"
     r":[ \t]*(?P<marker>[|>](?:[1-9][+-]?|[+-][1-9]?)?)"
     r"[ \t]*(?:#[^\r\n]*)?\r?\n"
+)
+_QUOTED_CONTINUATION = re.compile(
+    r"(?m)^(?P<indent> *)(?P<item>-[ ]+)?"
+    r"(?P<quote>[\"']?)(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})(?P=quote)"
+    r":[ \t]*(?:#[^\r\n]*)?\r?\n(?P<child_indent> +)(?=[\"'])"
 )
 # Bare values after a credential name that are types or literals, not
 # credentials. Never add ordinary words that are also weak passwords (admin,
@@ -531,6 +538,42 @@ def _block_values(text: str) -> tuple[list[Span], set[int]]:
     return found, handled
 
 
+def _continued_quoted_values(text: str) -> Iterator[Span]:
+    """Read an indented quoted YAML scalar, without consuming sibling fields."""
+    cursor = 0
+    while header := _QUOTED_CONTINUATION.search(text, cursor):
+        cursor = header.end()
+        parent_indent = len(header["indent"]) + len(header["item"] or "")
+        kind = credential_type(header["name"])
+        if kind is None or len(header["child_indent"]) <= parent_indent:
+            cursor = header.start("child_indent")  # may begin a nested field
+            continue
+        if text[cursor] == "'":
+            # YAML single quotes use doubled quotes, not backslash escapes.
+            start = end = cursor + 1
+            while end < len(text):
+                if text[end] != "'":
+                    end += 1
+                elif text.startswith("''", end):
+                    end += 2
+                else:
+                    break
+        else:
+            offsets = _assignment_value(text, cursor)
+            if offsets is None:
+                continue
+            start, end = offsets
+        after = end + 1
+        while after < len(text) and text[after] in " \t":
+            after += 1
+        if text[after : after + 1] == ":":
+            cursor = header.start("child_indent")  # a nested mapping, not a scalar
+            continue
+        cursor = end
+        if end > start and _literal(text[start:end]):
+            yield _span(text, start, end, kind)
+
+
 def _url_parameters(text: str) -> tuple[list[Span], set[int]]:
     """Mask only credential query values, retaining their original URL spelling."""
     found, handled = [], set()
@@ -690,16 +733,26 @@ def _escaped_string_end(text: str, start: int, depth: int) -> int:
     return len(text)
 
 
-def _escaped_fields(text: str) -> Iterator[Span]:
-    """Decode escaped JSON field names and stringified JSON keys.
+def _json_fields(text: str) -> Iterator[Span]:
+    """Read multiline/escaped JSON fields and stringified JSON keys.
 
     The original source value is masked, so restoration is lossless.
     """
-    if "\\" not in text:
+    if "\\" not in text and "\n" not in text and "\r" not in text:
         return
     for field in _JSON_KEY.finditer(text):
         if "\\" not in field["name"]:
-            continue
+            if "\n" not in field[0] and "\r" not in field[0]:
+                continue
+            # Newlines are JSON whitespace, but a prose label or empty YAML
+            # field must not absorb an unrelated quote on the next line.
+            before = field.start() - 1
+            while before >= 0 and text[before] in " \t\r\n":
+                before -= 1
+            if before < 0 or text[before] not in "{,":
+                continue
+            if text[field.end() : field.end() + 1] != '"':
+                continue
         try:
             name = json.loads('"' + field["name"] + '"')
         except ValueError:
@@ -814,7 +867,8 @@ def detect(text: str) -> list[Span]:
     query_starts.update(block_starts)
     found.extend(_labelled_values(text))
     found.extend(_flag_values(text))
-    found.extend(_escaped_fields(text))
+    found.extend(_continued_quoted_values(text))
+    found.extend(_json_fields(text))
     found.extend(_encoded_credential_values(text))
     found.extend(_hash_rocket_values(text))
     for match in _PREFIXED.finditer(text):

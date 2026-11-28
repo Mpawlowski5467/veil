@@ -5,7 +5,7 @@ These additions are in the 1.0 plan and source checkout, not the published
 
 ## Open the controls
 
-Install the checkout into a persistent environment:
+Install the checkout into a persistent environment with Python 3.11 or newer:
 
 ```bash
 python -m pip install '.[desktop]'
@@ -26,9 +26,10 @@ Settings, **Download voice model** installs the public English model once;
 transcription then works locally offline. Recording has a timer, stop/transcribe,
 and discard controls. See [local voice setup, review, and limits](voice.md).
 The window has Overview, Masking preview, and Settings views, a light interface
-with teal accents, rounded cards, separate original/result panels, and a loader
-built from the project logo. A brief slide eases navigation; the logo animates
-while an action runs. **Settings → Appearance → Reduce motion** uses instant
+with quiet neutral colors, a compact sidebar, and native macOS controls. Original
+and masked text sit side by side in wide windows and stack in smaller windows.
+A brief slide eases navigation; a small activity indicator animates while an
+action runs. **Settings → Appearance → Reduce motion** uses instant
 navigation and a still progress indicator for the current window. Routine status
 polling leaves controls usable and skips unchanged snapshots. Status and action
 messages have fixed space so they do not move the rest of the layout. Layouts
@@ -106,11 +107,11 @@ including keyboard traversal between views and preview controls at a narrow size
 A fictional two-page PDF was selected through the macOS file picker, imported,
 and masked in the desktop preview with the gateway left running.
 Controller regressions cover registration, in-memory preview, and CLI dispatch.
-Opt-in native tests check logo animation, safe close during background work,
+Opt-in native tests check activity animation, safe close during background work,
 error handling, page focus isolation, and the renderer without Pillow. The
 native regression suite also covers status reads overlapping user actions,
 stale status failures, rapid navigation, remembered scrolling, minimum-width
-controls, stable action/status layout, reduced motion, menu navigation, and an
+controls, responsive preview panes, stable action/status layout, reduced motion, menu navigation, and an
 actual in-memory example through the controller. These checks exercise macOS;
 they do not replace longer manual journeys or other platform validation.
 Linux/Windows native UI, screen readers, broader scaling/keyboard journeys, menu actions,

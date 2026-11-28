@@ -27,18 +27,19 @@ if TYPE_CHECKING:
     from .pdf_text import PDFText
     from .voice import VoiceText
 
-_BG = "#f5f7f6"
+_BG = "#f7f8fa"
 _WHITE = "#ffffff"
-_INK = "#213c33"
-_MUTED = "#64776e"
-_LINE = "#e3e9e6"
-_TEAL = "#18745c"
-_TINT = "#e7f2ed"
-_ERROR = "#a34435"
+_SIDEBAR = "#eef0f3"
+_INK = "#20252d"
+_MUTED = "#657080"
+_LINE = "#dfe3e8"
+_TEAL = "#216e5b"
+_TINT = "#e4eeea"
+_ERROR = "#ae3c3c"
 
 
 class DesktopWindow:
-    """Keep native widgets, background actions, and logo animation in one lifetime."""
+    """Manage native widgets, background actions, and activity animation together."""
 
     def __init__(self, controller: DesktopController) -> None:
         """Build an idle window; only status reads run automatically."""
@@ -92,13 +93,20 @@ class DesktopWindow:
         self.pages: dict[str, Any] = {}
         self.navigation: dict[str, Any] = {}
         self.root.title("Veil — Local privacy controls")
-        width = min(1160, self.root.winfo_screenwidth() - 80)
-        height = min(820, self.root.winfo_screenheight() - 110)
+        width = min(1120, self.root.winfo_screenwidth() - 80)
+        height = min(760, self.root.winfo_screenheight() - 110)
         left = max(0, (self.root.winfo_screenwidth() - width) // 2)
         top = max(30, (self.root.winfo_screenheight() - height) // 2 - 20)
         self.root.geometry(f"{width}x{height}+{left}+{top}")
         self.root.minsize(840, 640)
         self.root.configure(background=_BG)
+        if sys.platform == "darwin":
+            # The content palette is light; keep native controls consistent even
+            # when macOS itself uses dark appearance. Older Tk may lack this API.
+            with contextlib.suppress(tk.TclError):
+                self.root.tk.call(
+                    "::tk::unsupported::MacWindowStyle", "appearance", ".", "aqua"
+                )
         self.root.protocol("WM_DELETE_WINDOW", self.close)
         self.font = "SF Pro Text" if sys.platform == "darwin" else "Segoe UI"
         if sys.platform.startswith("linux"):
@@ -125,7 +133,9 @@ class DesktopWindow:
         modifier = "Command" if sys.platform == "darwin" else "Control"
         shortcut = "⌘" if sys.platform == "darwin" else "Ctrl+"
         file_menu.add_command(
-            label="Close window", command=self.close, accelerator=shortcut + "W"
+            label="Close window",
+            command=self._close_focused_window,
+            accelerator=shortcut + "W",
         )
         menu.add_cascade(label="File", menu=file_menu)
         edit = self.tk.Menu(menu, tearoff=False)
@@ -164,23 +174,111 @@ class DesktopWindow:
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.close)
 
+    def _close_focused_window(self) -> None:
+        focus = self.root.focus_get()
+        window = focus.winfo_toplevel() if focus is not None else self.root
+        if window is self.root:
+            self.close()
+        else:
+            window.destroy()
+
     def _styles(self) -> None:
         style = self.ttk.Style(self.root)
-        style.theme_use("clam")
-        # Remove clam's dotted focus rectangle; retain an explicit focus border.
+        native = sys.platform == "darwin"
+        if native:
+            style.theme_create("veil-aqua", parent="aqua")
+            style.theme_use("veil-aqua")
+            # Aqua's implicit background painter ignores configured colors.
+            # Replace only that painter, preserving native control elements.
+            style.element_create("background", "from", "default", "background")
+        else:
+            style.theme_use("clam")
+        style.configure("TButton", font=(self.font, 11), padding=(10, 5))
+        if not native:
+            # Remove clam's dotted focus rectangle; retain an explicit focus border.
+            style.layout(
+                "TButton",
+                [
+                    (
+                        "Button.border",
+                        {
+                            "sticky": "nswe",
+                            "children": [
+                                (
+                                    "Button.padding",
+                                    {
+                                        "sticky": "nswe",
+                                        "children": [
+                                            ("Button.label", {"sticky": "nswe"})
+                                        ],
+                                    },
+                                )
+                            ],
+                        },
+                    )
+                ],
+            )
+            style.configure(
+                "Veil.TButton",
+                background=_WHITE,
+                foreground=_INK,
+                bordercolor=_LINE,
+                lightcolor=_WHITE,
+                darkcolor=_WHITE,
+                focuscolor=_TEAL,
+                borderwidth=1,
+            )
+            style.map(
+                "Veil.TButton",
+                background=[("pressed", _TINT), ("active", _BG)],
+                bordercolor=[("focus", _TEAL)],
+                foreground=[("disabled", "#9ba9a2")],
+            )
+            style.configure(
+                "Primary.TButton",
+                background=_TEAL,
+                foreground=_WHITE,
+                bordercolor=_TEAL,
+                lightcolor=_TEAL,
+                darkcolor=_TEAL,
+                focuscolor=_WHITE,
+                borderwidth=1,
+            )
+            style.map(
+                "Primary.TButton",
+                background=[
+                    ("disabled", "#9cb8ad"),
+                    ("pressed", "#0e4b3c"),
+                    ("active", "#115d49"),
+                ],
+                bordercolor=[("focus", _INK)],
+                foreground=[("disabled", _WHITE)],
+            )
+
+        # Keep navigation flat while leaving macOS action controls native.
+        nav_border = "Button.border"
+        nav_padding = "Button.padding"
+        nav_label = "Button.label"
+        if native:
+            nav_border = "Veil.Nav.border"
+            nav_padding = "Veil.Nav.padding"
+            nav_label = "Veil.Nav.label"
+            style.element_create(nav_border, "from", "clam", "Button.border")
+            style.element_create(nav_padding, "from", "clam", "Button.padding")
+            style.element_create(nav_label, "from", "clam", "Button.label")
         style.layout(
-            "TButton",
+            "Nav.TButton",
             [
                 (
-                    "Button.border",
+                    nav_border,
                     {
                         "sticky": "nswe",
                         "children": [
                             (
-                                "Button.padding",
+                                nav_padding,
                                 {
                                     "sticky": "nswe",
-                                    "children": [("Button.label", {"sticky": "nswe"})],
+                                    "children": [(nav_label, {"sticky": "nswe"})],
                                 },
                             )
                         ],
@@ -188,62 +286,47 @@ class DesktopWindow:
                 )
             ],
         )
-        style.configure("TButton", font=(self.font, 11), padding=(14, 9))
-        style.configure(
-            "Veil.TButton",
-            background=_WHITE,
-            foreground=_INK,
-            bordercolor=_LINE,
-            lightcolor=_WHITE,
-            darkcolor=_WHITE,
-            focuscolor=_TEAL,
-            borderwidth=1,
-        )
-        style.map(
-            "Veil.TButton",
-            background=[("pressed", _TINT), ("active", _BG)],
-            bordercolor=[("focus", _TEAL)],
-            foreground=[("disabled", "#9ba9a2")],
-        )
-        style.configure(
-            "Primary.TButton",
-            background=_TEAL,
-            foreground=_WHITE,
-            bordercolor=_TEAL,
-            lightcolor=_TEAL,
-            darkcolor=_TEAL,
-            focuscolor=_WHITE,
-            borderwidth=1,
-        )
-        style.map(
-            "Primary.TButton",
-            background=[
-                ("disabled", "#9cb8ad"),
-                ("pressed", "#0e4b3c"),
-                ("active", "#115d49"),
-            ],
-            bordercolor=[("focus", _INK)],
-            foreground=[("disabled", _WHITE)],
-        )
         style.configure(
             "Nav.TButton",
-            background=_WHITE,
+            background=_SIDEBAR,
             foreground=_MUTED,
             anchor="w",
             borderwidth=0,
-            padding=(16, 12),
+            padding=(12, 10),
             focuscolor=_TEAL,
         )
         style.map(
-            "Nav.TButton", background=[("active", _BG)], foreground=[("focus", _TEAL)]
+            "Nav.TButton",
+            background=[("focus", _WHITE), ("active", _WHITE)],
+            foreground=[("focus", _TEAL)],
         )
         style.configure(
             "Selected.Nav.TButton",
-            background=_TINT,
-            foreground=_TEAL,
+            background=_WHITE,
+            foreground=_INK,
             font=(self.font, 11, "bold"),
         )
-        style.map("Selected.Nav.TButton", background=[("active", _TINT)])
+        style.map("Selected.Nav.TButton", background=[("active", _WHITE)])
+        style.configure(
+            "TCheckbutton",
+            background=_WHITE,
+            foreground=_INK,
+            font=(self.font, 11),
+            padding=4,
+        )
+        style.map("TCheckbutton", background=[("active", _WHITE)])
+        if native:
+            style.configure("TButton", background=_WHITE)
+            style.map("TButton", foreground=[("disabled", "#9ba0a8")])
+            style.configure("Primary.TButton", foreground=_WHITE)
+            style.configure("Toolbar.Veil.TButton", background=_BG)
+            style.configure("Toolbar.Primary.TButton", background=_BG)
+            style.configure(
+                "Veil.TMenubutton", font=(self.font, 11), padding=(4, 3), background=_BG
+            )
+            style.configure("TEntry", padding=6, background=_WHITE)
+            style.configure("TCombobox", background=_WHITE)
+            return
         style.configure(
             "Veil.TMenubutton",
             font=(self.font, 11),
@@ -254,21 +337,13 @@ class DesktopWindow:
             darkcolor=_WHITE,
             borderwidth=1,
             relief="flat",
-            padding=(14, 9),
+            padding=(12, 7),
         )
         style.map(
             "Veil.TMenubutton",
             background=[("active", _BG)],
             bordercolor=[("focus", _TEAL)],
         )
-        style.configure(
-            "TCheckbutton",
-            background=_WHITE,
-            foreground=_INK,
-            font=(self.font, 11),
-            padding=4,
-        )
-        style.map("TCheckbutton", background=[("active", _WHITE)])
         style.configure(
             "TEntry",
             fieldbackground=_BG,
@@ -381,7 +456,7 @@ class DesktopWindow:
         )
         surface.pack(fill="x", pady=(0, pady))
         body = self._frame(surface)
-        item = surface.create_window(24, 22, window=body, anchor="nw")
+        item = surface.create_window(20, 18, window=body, anchor="nw")
         shape = surface.create_polygon(
             0, 0, 0, 0, smooth=True, splinesteps=24, fill=_WHITE, outline=_LINE
         )
@@ -391,14 +466,14 @@ class DesktopWindow:
         def resize(_: Any = None) -> None:
             nonlocal last_width
             width = max(1, surface.winfo_width())
-            height = body.winfo_reqheight() + 44
-            if last_width != max(1, width - 48):
-                last_width = max(1, width - 48)
+            height = body.winfo_reqheight() + 36
+            if last_width != max(1, width - 40):
+                last_width = max(1, width - 40)
                 surface.itemconfigure(item, width=last_width)
             if int(surface.cget("height")) != height:
                 surface.configure(height=height)
                 self._resize_content()
-            radius = 14
+            radius = 8
             surface.coords(
                 shape,
                 radius,
@@ -429,6 +504,10 @@ class DesktopWindow:
 
         surface.bind("<Configure>", resize)
         body.bind("<Configure>", resize)
+        # Give the embedded body room to map before its first Configure event.
+        # A 1px canvas cannot display a window starting at y=18, which can leave
+        # hidden pages permanently collapsed when they are first shown.
+        resize()
         return body
 
     def _button(
@@ -440,29 +519,33 @@ class DesktopWindow:
         primary: bool = False,
         tracked: bool = True,
     ) -> Any:
+        style = "Primary.TButton" if primary else "Veil.TButton"
+        if sys.platform == "darwin" and parent.cget("background") == _BG:
+            style = "Toolbar." + style
         button = self.ttk.Button(
             parent,
             text=text,
             command=command,
             width=0,
-            style="Primary.TButton" if primary else "Veil.TButton",
+            style=style,
+            default="active" if primary and sys.platform == "darwin" else "normal",
         )
         if tracked:
             self.buttons.append(button)
         return button
 
     def _layout(self) -> None:
-        sidebar = self._frame(self.root, width=208)
+        sidebar = self._frame(self.root, color=_SIDEBAR, width=188)
         sidebar.pack(side="left", fill="y")
         sidebar.pack_propagate(False)
         self._frame(self.root, color=_LINE, width=1).pack(side="left", fill="y")
-        brand = self._frame(sidebar)
-        brand.pack(anchor="w", padx=24, pady=(28, 4))
-        self._label(brand, image=self.mark).pack(side="left")
-        self.brand_name = self._label(brand, "veil", size=28, bold=True)
-        self.brand_name.pack(side="left", padx=(3, 0))
-        self._label(sidebar, "Your privacy workspace", size=9, color=_MUTED).pack(
-            anchor="w", padx=27, pady=(0, 32)
+        brand = self._frame(sidebar, color=_SIDEBAR)
+        brand.pack(anchor="w", padx=18, pady=(22, 20))
+        self._label(brand, image=self.mark, bg=_SIDEBAR).pack(side="left")
+        self.brand_name = self._label(brand, "veil", size=22, bold=True, bg=_SIDEBAR)
+        self.brand_name.pack(side="left", padx=(5, 0))
+        self._label(sidebar, "WORKSPACE", size=8, color=_MUTED, bg=_SIDEBAR).pack(
+            anchor="w", padx=22, pady=(0, 8)
         )
         for page in ("Overview", "Masking preview", "Settings"):
             button = self.ttk.Button(
@@ -471,50 +554,45 @@ class DesktopWindow:
                 style="Nav.TButton",
                 command=self._navigate(page),
             )
-            button.pack(fill="x", padx=14, pady=3)
+            button.pack(fill="x", padx=10, pady=2)
             self.navigation[page] = button
-        bottom = self._frame(sidebar, padx=24, pady=22)
+        bottom = self._frame(sidebar, color=_SIDEBAR, padx=20, pady=20)
         bottom.pack(side="bottom", fill="x")
         self.loader = self.tk.Canvas(
             bottom,
-            width=48,
-            height=48,
-            background=_WHITE,
+            width=28,
+            height=28,
+            background=_SIDEBAR,
             highlightthickness=0,
             borderwidth=0,
         )
-        self.loader.pack(anchor="w", pady=(0, 10))
+        self.loader.pack(anchor="w", pady=(0, 4))
         self.arc = self.loader.create_arc(
-            2,
-            2,
-            46,
-            46,
-            start=90,
-            extent=0,
-            outline=_TEAL,
-            width=2,
-            style="arc",
+            3, 3, 25, 25, start=90, extent=0, outline=_TEAL, width=2, style="arc"
         )
-        self.loader.create_image(24, 24, image=self.mark)
-        # A fixed slot prevents long action labels from moving the sidebar.
         self.busy_text = self._label(
-            bottom, "", size=9, color=_TEAL, width=21, height=2, wraplength=156
-        )
-        self.busy_text.pack(anchor="w", pady=(0, 10))
-        self._frame(bottom, color=_LINE, height=1).pack(fill="x", pady=(0, 16))
-        self._label(bottom, "LOCAL CONNECTION", size=8, color=_MUTED).pack(anchor="w")
-        self.side_status = self._label(bottom, "●  Checking gateway", size=10)
-        self.side_status.pack(anchor="w", pady=(9, 7))
-        self._label(
             bottom,
-            "Your text stays local\nuntil you choose to share.",
-            size=10,
-            color=_MUTED,
+            "",
+            size=9,
+            color=_TEAL,
+            bg=_SIDEBAR,
+            width=20,
+            height=2,
+            wraplength=146,
+        )
+        self.busy_text.pack(anchor="w", pady=(0, 12))
+        self._frame(bottom, color=_LINE, height=1).pack(fill="x", pady=(0, 14))
+        self.side_status = self._label(
+            bottom, "●  Checking gateway", size=10, bg=_SIDEBAR
+        )
+        self.side_status.pack(anchor="w", pady=(0, 7))
+        self._label(
+            bottom, "Runs on your device", size=9, color=_MUTED, bg=_SIDEBAR
         ).pack(anchor="w")
 
         workspace = self._frame(self.root, color=_BG)
         workspace.pack(fill="both", expand=True)
-        footer = self._frame(workspace, color=_BG, padx=30, pady=12, height=76)
+        footer = self._frame(workspace, color=_WHITE, padx=24, pady=10, height=70)
         footer.pack(side="bottom", fill="x")
         footer.pack_propagate(False)
         self.notice = self.tk.StringVar(
@@ -525,18 +603,17 @@ class DesktopWindow:
             textvariable=self.notice,
             size=10,
             color=_MUTED,
-            bg=_BG,
             wraplength=700,
             height=2,
         )
-        self.notice_label.pack(anchor="w")
+        self.notice_label.pack(anchor="w", fill="x")
         self._label(
             footer,
-            "On this device · Closing the window keeps the gateway running",
+            "Closing this window leaves the gateway running.",
             size=9,
             color=_MUTED,
-            bg=_BG,
-        ).pack(anchor="w", pady=(6, 0))
+        ).pack(anchor="w", pady=(2, 0))
+        self._frame(workspace, color=_LINE, height=1).pack(side="bottom", fill="x")
         self.viewport = self.tk.Canvas(
             workspace,
             background=_BG,
@@ -550,12 +627,9 @@ class DesktopWindow:
         scrollbar.pack(side="right", fill="y")
         self.viewport.configure(yscrollcommand=scrollbar.set)
         self.viewport.pack(fill="both", expand=True)
-        self.content = self._frame(self.viewport, color=_BG, padx=30, pady=28)
+        self.content = self._frame(self.viewport, color=_BG, padx=28, pady=24)
         self.content_window = self.viewport.create_window(
-            0,
-            0,
-            window=self.content,
-            anchor="nw",
+            0, 0, window=self.content, anchor="nw"
         )
         self.content.grid_columnconfigure(0, weight=1)
         self.content.grid_rowconfigure(0, weight=1)
@@ -564,6 +638,7 @@ class DesktopWindow:
         self.root.bind("<MouseWheel>", self._scroll)
         self.root.bind("<Button-4>", self._scroll)
         self.root.bind("<Button-5>", self._scroll)
+        self.root.bind("<FocusIn>", self._reveal_focus, add="+")
 
     def _resize_content(self, event: Any = None) -> None:
         if self.closed:
@@ -608,18 +683,32 @@ class DesktopWindow:
             )
         self.viewport.yview_scroll(amount, "units")
 
-    def _page(self, name: str, eyebrow: str, title: str, description: str) -> Any:
+    def _reveal_focus(self, event: Any) -> None:
+        """Keep keyboard focus visible inside the scrolling page."""
+        widget = event.widget
+        if self.closed or not str(widget).startswith(str(self.content) + "."):
+            return
+        top = widget.winfo_rooty() - self.viewport.winfo_rooty()
+        bottom = top + widget.winfo_height()
+        visible = self.viewport.winfo_height()
+        offset = 0
+        if top < 0:
+            offset = top - 24
+        elif bottom > visible:
+            # A text field may be taller than the viewport; show its top.
+            offset = min(top - 24, bottom - visible + 24)
+        if offset:
+            self.scroll_restore = None
+            position = self.viewport.canvasy(0) + offset
+            self.viewport.yview_moveto(position / max(1, self.content.winfo_height()))
+
+    def _page(self, name: str, title: str, description: str) -> Any:
         page = self._frame(self.content, color=_BG)
         page.grid(row=0, column=0, sticky="nsew")
-        # The canvas pins the content frame's actual height. A page can request
-        # more space without changing that frame, so observe the page as well.
         page.bind("<Configure>", self._resize_content)
         self.pages[name] = page
-        self._label(page, eyebrow, size=9, color=_TEAL, bold=True, bg=_BG).pack(
-            anchor="w"
-        )
-        self._label(page, title, size=25, bold=True, bg=_BG, wraplength=690).pack(
-            anchor="w", pady=(8, 6)
+        self._label(page, title, size=23, bold=True, bg=_BG, wraplength=690).pack(
+            anchor="w", pady=(0, 6)
         )
         self._label(
             page,
@@ -633,37 +722,30 @@ class DesktopWindow:
     def _overview(self) -> None:
         page = self._page(
             "Overview",
-            "ON THIS DEVICE",
-            "Your privacy workspace.",
-            "Manage your gateway and check text before you share.",
+            "Overview",
+            "Your local gateway and privacy settings, at a glance.",
         )
         hero = self._card(page, pady=16)
         top = self._frame(hero)
         top.pack(fill="x")
-        self._label(top, "LOCAL GATEWAY", size=9, color=_MUTED, bold=True).pack(
-            side="left"
-        )
+        self._label(top, "Gateway", size=12, bold=True).pack(side="left")
         self.badge = self._label(
-            top, "Checking", size=10, bg=_TINT, color=_TEAL, padx=10, pady=5
+            top, "Checking", size=10, bg=_TINT, color=_TEAL, padx=9, pady=4
         )
         self.badge.pack(side="right")
-        middle = self._frame(hero)
-        middle.pack(fill="x", pady=(14, 16))
-        copy = self._frame(middle)
-        copy.pack(fill="x", expand=True)
         self.gateway_title = self._label(
-            copy, "Finding your gateway…", size=21, bold=True, wraplength=600
+            hero, "Checking connection…", size=20, bold=True, wraplength=600
         )
-        self.gateway_title.pack(anchor="w", pady=(3, 7))
+        self.gateway_title.pack(anchor="w", pady=(18, 6))
         self.gateway_detail = self._label(
-            copy,
-            "Reading local status. This only takes a moment.",
+            hero,
+            "Reading the local gateway status.",
             color=_MUTED,
-            wraplength=480,
+            wraplength=650,
         )
         self.gateway_detail.pack(anchor="w")
         actions = self._frame(hero)
-        actions.pack(fill="x")
+        actions.pack(fill="x", pady=(20, 0))
         self.start_button = self._button(
             actions,
             "Start gateway",
@@ -681,50 +763,52 @@ class DesktopWindow:
         self.restart_button.pack(side="left")
         self._button(actions, "Diagnostics", self._diagnostics).pack(side="right")
 
-        settings = self._card(page, pady=16)
-        self._label(settings, "Your privacy setup", size=14, bold=True).pack(anchor="w")
-        self.startup_summary = self._summary_row(settings, "Login startup", "Checking…")
-        self.names_summary = self._summary_row(
-            settings, "Local name recognition", "Checking…"
-        )
-        self.registrations_summary = self._summary_row(
-            settings, "Private registrations", "Checking…"
-        )
-        self._button(
-            settings,
-            "Manage settings  →",
-            lambda: self.show_page("Settings"),
-            tracked=False,
-        ).pack(anchor="w", pady=(15, 0))
-
         preview = self._card(page, pady=16)
-        self._label(preview, "Check before you share", size=14, bold=True).pack(
+        self._label(preview, "Check text before sharing", size=13, bold=True).pack(
             anchor="w"
         )
         self._label(
             preview,
-            "Paste text or import a document, image, or recording. "
-            "Review the masked result locally.",
+            "Paste text or import a file to see what Veil masks.",
             color=_MUTED,
             size=10,
             wraplength=650,
-        ).pack(anchor="w", pady=(8, 14))
+        ).pack(anchor="w", pady=(6, 12))
         self._button(
             preview,
-            "Open masking preview  →",
+            "Open masking preview",
             lambda: self.show_page("Masking preview"),
             tracked=False,
         ).pack(anchor="w")
 
+        settings = self._card(page, pady=14)
+        heading = self._frame(settings)
+        heading.pack(fill="x")
+        self._label(heading, "Local configuration", size=13, bold=True).pack(
+            side="left"
+        )
+        self._button(
+            heading,
+            "Settings",
+            lambda: self.show_page("Settings"),
+            tracked=False,
+        ).pack(side="right")
+        self.startup_summary = self._summary_row(settings, "Login startup", "Checking…")
+        self.names_summary = self._summary_row(
+            settings, "Name recognition", "Checking…"
+        )
+        self.registrations_summary = self._summary_row(
+            settings, "Private registrations", "Checking…"
+        )
         self._label(
             page,
-            "Gateway readiness does not confirm that a chat used Veil.\n"
-            "Use veil verify for evidence about a specific request.",
+            "A ready gateway does not verify a chat. "
+            "Use veil verify to check a request.",
             color=_MUTED,
             bg=_BG,
-            size=10,
+            size=9,
             wraplength=670,
-        ).pack(anchor="w", pady=(2, 0))
+        ).pack(anchor="w")
 
     def _summary_row(self, parent: Any, title: str, value: str) -> Any:
         row = self._frame(parent)
@@ -754,7 +838,10 @@ class DesktopWindow:
             font=(self.font, 12),
             spacing1=3,
             spacing3=3,
-            highlightthickness=0,
+            highlightthickness=1,
+            highlightbackground=_BG,
+            highlightcolor=_TEAL,
+            takefocus=True if readonly else "",
             undo=not readonly,
             state="disabled" if readonly else "normal",
         )
@@ -767,17 +854,11 @@ class DesktopWindow:
     def _preview(self) -> None:
         page = self._page(
             "Masking preview",
-            "LOCAL TOOLS",
             "Masking preview",
-            "Try your configured rules before sharing. Nothing sent to a provider.",
+            "Review your text locally before sharing it.",
         )
-        card = self._card(page)
-        heading = self._frame(card)
-        heading.pack(fill="x")
-        self._label(heading, "01  Original text", size=13, bold=True).pack(side="left")
-        self._button(heading, "Use an example", self._example).pack(side="right")
-        tools = self._frame(card)
-        tools.pack(fill="x", pady=(10, 0))
+        tools = self._frame(page, color=_BG)
+        tools.pack(fill="x")
         imports = self.ttk.Menubutton(
             tools, text="Import file…", style="Veil.TMenubutton"
         )
@@ -793,40 +874,82 @@ class DesktopWindow:
         self.record_button.pack(side="left", padx=(0, 8))
         self.discard_recording = self._button(tools, "Discard", self._discard_recording)
         self.discard_recording.pack(side="left")
+        self._button(tools, "Use an example", self._example).pack(side="right")
         self.pdf_detail = self._label(
-            card,
+            page,
             "Import documents or English audio. Set up voice in Settings.",
             color=_MUTED,
             size=9,
+            bg=_BG,
             wraplength=650,
         )
-        self.pdf_detail.pack(anchor="w", pady=(8, 0))
-        self.source = self._text_area(card)
+        self.pdf_detail.pack(anchor="w", pady=(10, 16))
+        self.preview_panes = self._frame(page, color=_BG)
+        self.preview_panes.pack(fill="both", expand=True)
+        self.preview_panes.grid_columnconfigure(0, weight=1, uniform="preview")
+        self.preview_panes.grid_columnconfigure(1, weight=1, uniform="preview")
+        self.original_pane = self._frame(self.preview_panes, color=_BG)
+        self.result_pane = self._frame(self.preview_panes, color=_BG)
+        self.preview_wide: bool | None = None
+        original = self._card(self.original_pane, pady=0)
+        self._label(original, "Original", size=12, bold=True).pack(anchor="w")
+        self._label(
+            original, "Paste or edit your text here", size=9, color=_MUTED
+        ).pack(anchor="w", pady=(4, 4))
+        self.source = self._text_area(original)
         self.source.bind("<<Modified>>", self._source_changed)
-        actions = self._frame(card)
-        actions.pack(fill="x", pady=(0, 16))
+        result = self._card(self.result_pane, pady=0)
+        self._label(result, "Masked result", size=12, bold=True).pack(anchor="w")
+        self._label(
+            result, "Private values become placeholders", size=9, color=_MUTED
+        ).pack(anchor="w", pady=(4, 4))
+        self.output = self._text_area(result, readonly=True)
+        self.preview_panes.bind("<Configure>", self._layout_preview)
+        self._layout_preview()
+        actions = self._frame(page, color=_BG)
+        actions.pack(fill="x", pady=(16, 12))
         self._button(
             actions,
-            "Preview masking  →",
+            "Preview masking",
             self._mask_preview,
             primary=True,
         ).pack(side="left")
         self._button(actions, "Clear", self._clear_preview).pack(side="right")
-        result = self._card(page)
-        self._label(result, "02  Masked preview", size=13, bold=True).pack(anchor="w")
-        self.output = self._text_area(result, readonly=True)
         self._label(
-            result,
-            "Temporary placeholders · Text stays in memory · Exact restoration checked",
+            page,
+            "Nothing sent to a provider · Exact restoration checked in memory.\n"
+            "These placeholders are temporary. "
+            "Use a saved CLI session to restore replies.",
             color=_MUTED,
             size=9,
+            bg=_BG,
             wraplength=650,
         ).pack(anchor="w")
+
+    def _layout_preview(self, event: Any = None) -> None:
+        wide = self.preview_panes.winfo_width() >= 700
+        if wide == self.preview_wide:
+            return
+        self.preview_wide = wide
+        self.original_pane.grid(
+            row=0, column=0, sticky="nsew", padx=(0, 8 if wide else 0)
+        )
+        self.result_pane.grid(
+            row=0 if wide else 1,
+            column=1 if wide else 0,
+            sticky="nsew",
+            padx=(8 if wide else 0, 0),
+            pady=(0 if wide else 12, 0),
+        )
+        self.original_pane.grid_configure(columnspan=1 if wide else 2)
+        self.result_pane.grid_configure(columnspan=1 if wide else 2)
+        self.source.configure(height=14 if wide else 7)
+        self.output.configure(height=14 if wide else 7)
+        self._resize_content()
 
     def _settings(self) -> None:
         page = self._page(
             "Settings",
-            "PREFERENCES",
             "Settings",
             "Choose how Veil starts and which private details it recognizes.",
         )
@@ -898,9 +1021,7 @@ class DesktopWindow:
         self.disable_startup.pack(side="left")
 
         names = self._card(page, pady=12)
-        self._label(names, "Recognize names on this device", size=14, bold=True).pack(
-            anchor="w"
-        )
+        self._label(names, "Name recognition", size=14, bold=True).pack(anchor="w")
         self.names_label = self._label(
             names, "Checking recognition…", color=_TEAL, size=10
         )
@@ -928,9 +1049,7 @@ class DesktopWindow:
         self.disable_names.pack(side="left")
 
         voice = self._card(page, pady=12)
-        self._label(
-            voice, "Voice transcription on this device", size=14, bold=True
-        ).pack(anchor="w")
+        self._label(voice, "Voice transcription", size=14, bold=True).pack(anchor="w")
         self.voice_label = self._label(
             voice, "Checking voice model…", color=_TEAL, size=10
         )
@@ -963,7 +1082,7 @@ class DesktopWindow:
         ).pack(anchor="w", pady=(10, 4))
         self._label(
             appearance,
-            "Use a still logo and instant navigation for this window.",
+            "Use a still activity indicator and instant navigation for this window.",
             size=10,
             color=_MUTED,
             wraplength=650,
@@ -1228,19 +1347,19 @@ class DesktopWindow:
         state = self.gateway_state = str(value["gateway"]["state"])
         running = state == "running"
         titles = {
-            "running": "Your gateway is ready.",
-            "unmanaged": "Ready when you are.",
-            "stopped": "Your gateway is stopped.",
-            "crashed": "Your gateway needs a restart.",
-            "starting": "Your gateway is starting…",
-            "stopping": "Your gateway is stopping…",
-            "unresponsive": "Your gateway is not responding.",
-            "unsupported": "Gateway controls unavailable.",
-            "unknown": "Status unavailable.",
+            "running": "Ready to connect",
+            "unmanaged": "Gateway is offline",
+            "stopped": "Gateway is stopped",
+            "crashed": "Gateway needs a restart",
+            "starting": "Starting gateway…",
+            "stopping": "Stopping gateway…",
+            "unresponsive": "Gateway is not responding",
+            "unsupported": "Gateway controls unavailable",
+            "unknown": "Status unavailable",
         }
         details = {
             "running": "Available for clients configured to route through Veil.",
-            "unmanaged": "Start the local gateway when you are ready to connect.",
+            "unmanaged": "Start Veil to make it available to your connected clients.",
             "stopped": "Start it again whenever you need it.",
             "crashed": "Run diagnostics or start the gateway to recover.",
             "unsupported": "Use the foreground gateway on this platform.",
@@ -1614,6 +1733,10 @@ class DesktopWindow:
             output.configure(state="normal")
             output.insert("1.0", value)
             output.configure(state="disabled")
+            modifier = "Command" if sys.platform == "darwin" else "Control"
+            window.bind(f"<{modifier}-w>", lambda _: window.destroy())
+            window.bind("<Escape>", lambda _: window.destroy())
+            output.focus_set()
             self.notice.set("Local diagnostics are ready.")
 
         self.submit(self.controller.diagnostics, "Running local diagnostics…", show)

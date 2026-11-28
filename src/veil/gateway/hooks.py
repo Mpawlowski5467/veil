@@ -174,21 +174,39 @@ def _secret_from_environment() -> str | None:
 
 def _gateway_answers(expected_url: str, secret: str) -> bool:
     """Ask the gateway at ``expected_url`` to prove it holds ``secret``."""
-    address = urlsplit(expected_url)
-    if address.scheme != "http" or address.hostname != "127.0.0.1" or not address.port:
+    try:
+        address = urlsplit(expected_url)
+        if (
+            address.scheme != "http"
+            or address.hostname != "127.0.0.1"
+            or not address.port
+        ):
+            return False
+    except ValueError:
         return False
     nonce = secrets.token_hex(16)
     conn = http.client.HTTPConnection("127.0.0.1", address.port, timeout=3)
     try:
         conn.request("GET", f"{PROOF_PATH}?nonce={nonce}")
         response = conn.getresponse()
-        answer = json.loads(response.read()) if response.status == 200 else {}
-    except (OSError, http.client.HTTPException, ValueError):
+        if response.status != 200:
+            return False
+        # A different process may have taken the port. Its response is untrusted.
+        raw = response.read(4097)
+        if len(raw) > 4096:
+            return False
+        answer = json.loads(raw)
+    except (OSError, http.client.HTTPException, ValueError, RecursionError):
         return False
     finally:
         conn.close()
     got = answer.get("proof") if isinstance(answer, dict) else None
-    return isinstance(got, str) and hmac.compare_digest(got, proof(secret, nonce))
+    return (
+        isinstance(got, str)
+        and len(got) == 64
+        and got.isascii()
+        and hmac.compare_digest(got, proof(secret, nonce))
+    )
 
 
 def user_prompt_submit(

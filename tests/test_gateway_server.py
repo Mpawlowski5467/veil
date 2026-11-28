@@ -965,6 +965,23 @@ class TestSessions:
             assert busy.shield.vault not in closed
         assert busy.users == 0
 
+    def test_failed_activity_write_unpins_the_session(self, monkeypatch):
+        sessions, closed = self.make(1)
+        session = sessions.get("a")
+
+        def failed_touch():
+            raise OSError("storage is unavailable")
+
+        monkeypatch.setattr(session, "touch", failed_touch)
+        with (
+            pytest.raises(OSError, match="storage is unavailable"),
+            sessions.use("a"),
+        ):
+            pytest.fail("a failed activity write must not start the request")
+        assert session.users == 0
+        sessions.get("b")
+        assert closed == [session.shield.vault]
+
 
 def test_a_json_reply_is_restored_as_json(api):
     # A title request asks for JSON; a name with a quote in it stays JSON.

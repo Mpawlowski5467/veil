@@ -113,6 +113,23 @@ def test_status_metadata_requires_local_secret(configured):
         connection.close()
 
 
+def test_status_reports_malformed_gateway_proof_without_crashing(
+    configured, monkeypatch, capsys
+):
+    _, config, _ = configured
+    monkeypatch.setattr("veil.gateway.server.proof", lambda *_: "\u00e9" * 64)
+    capsys.readouterr()
+    assert cli.main(["status", "--config", str(config), "--json"]) == 1
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert report["ready"] is False
+    assert any(
+        check["name"] == "gateway" and check["state"] == "fail"
+        for check in report["checks"]
+    )
+    assert not captured.err
+
+
 def test_external_endpoint_is_never_contacted(configured, monkeypatch, capsys):
     _, config, gateway = configured
     text = config.read_text().replace(

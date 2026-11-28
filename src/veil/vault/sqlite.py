@@ -272,6 +272,16 @@ class SQLiteVault:
             self._sync()
             return list(self._value_by_placeholder.items())
 
+    def touch(self) -> None:
+        """Mark this session active without changing any mappings.
+
+        Long-lived clients call this once per operation, including operations
+        that only reuse cached mappings. Individual lookups remain read-only.
+        """
+        with self._write():
+            self._catch_up()
+            self._touch()
+
     def clear(self) -> None:
         """Forget this session's mappings and restart its numbering at 1.
 
@@ -393,9 +403,9 @@ class SQLiteVault:
     def purge(self, older_than: timedelta) -> int:
         """Delete every session in the file not used for ``older_than``.
 
-        A session is used when a vault is opened on it or stores something in
-        it. This vault's own session is deleted too if it is that old, which
-        empties it like `clear`.
+        A session is used when a vault is opened on it, stores something in
+        it, or is explicitly marked active with `touch`. This vault's own
+        session is deleted too if it is that old, which empties it like `clear`.
 
         Args:
             older_than: How long a session may go unused before it is deleted.

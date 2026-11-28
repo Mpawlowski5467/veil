@@ -1,6 +1,6 @@
 # Veil beta feedback
 
-**About 3 minutes · Veil 0.6.0b2 · “Not tried” is a useful answer.**
+**About 3 minutes · Veil 1.0.0rc1 · “Not tried” is a useful answer.**
 
 Send this to the person who invited you, or copy it into the
 [public feedback form](https://github.com/Mpawlowski5467/veil/issues/new?template=beta-feedback.yml).
@@ -10,6 +10,7 @@ paths, configurations, or full chat transcripts.
 ## Your setup
 
 - Veil version (from `beta-check.json`):
+- Candidate wheel SHA-256 / source commit (from supplied manifest):
 - OS and version (say native Windows or WSL where relevant):
 - Python version (from `beta-check.json`):
 - Client and version, or “local check only”:

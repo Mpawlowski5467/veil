@@ -28,6 +28,8 @@ from .request import DEFAULT_NOTE, RequestMasker
 from .server import Session, Sessions
 
 _SCHEMA = (
+    "CREATE TABLE IF NOT EXISTS ledger_sessions ("
+    " session TEXT PRIMARY KEY, used REAL NOT NULL)",
     "CREATE TABLE IF NOT EXISTS ledger_texts ("
     " session TEXT NOT NULL, digest TEXT NOT NULL, masked TEXT NOT NULL,"
     " used REAL NOT NULL, PRIMARY KEY (session, digest))",
@@ -108,6 +110,14 @@ class SQLiteLedger:
                 (self._session, _digest(restored), masked, time.time()),
             )
 
+    def touch(self) -> None:
+        """Keep this conversation's replay history while requests reuse it."""
+        with self._lock:
+            self._db.execute(
+                "INSERT OR REPLACE INTO ledger_sessions VALUES (?, ?)",
+                (self._session, time.time()),
+            )
+
     def masked_text(self, restored: str) -> str | None:
         """Return the model's masked text for ``restored``, if recorded."""
         with self._lock:
@@ -163,37 +173,50 @@ class SQLiteLedger:
     def forget(self) -> None:
         """Delete this conversation's entries."""
         with self._lock:
-            for table in _TABLES:
+            for table in (*_TABLES, "ledger_sessions"):
                 self._db.execute(
                     f"DELETE FROM {table} WHERE session = ?",  # fixed names
                     (self._session,),
                 )
 
     def purge(self, older_than: timedelta) -> int:
-        """Delete the conversations not written to for ``older_than``.
+        """Delete conversations unused for ``older_than``.
 
         A conversation goes as a whole: an entry written long ago in one
-        still in use is kept, since its history is still sent back.
+        still in use is kept, since its history is still sent back. Explicit
+        request activity counts even when no new reply has been recorded.
         """
         cutoff = time.time() - older_than.total_seconds()
-        latest = " UNION ALL ".join(f"SELECT session, used FROM {t}" for t in _TABLES)
+        latest = " UNION ALL ".join(
+            f"SELECT session, used FROM {t}" for t in (*_TABLES, "ledger_sessions")
+        )
         with self._lock:
-            stale = [
-                row[0]
-                for row in self._db.execute(
-                    f"SELECT session FROM ({latest})"  # fixed names
-                    " GROUP BY session HAVING MAX(used) < ?",
-                    (cutoff,),
-                )
-            ]
-            deleted = 0
-            for session in stale:
-                for table in _TABLES:
-                    cursor = self._db.execute(
-                        f"DELETE FROM {table} WHERE session = ?",  # fixed names
-                        (session,),
+            # A second process may touch a session while this gateway starts.
+            # Select and delete under one write lock so that a fresh timestamp
+            # cannot be committed between those two steps and then ignored.
+            self._db.execute("BEGIN IMMEDIATE")
+            try:
+                stale = [
+                    row[0]
+                    for row in self._db.execute(
+                        f"SELECT session FROM ({latest})"  # fixed names
+                        " GROUP BY session HAVING MAX(used) < ?",
+                        (cutoff,),
                     )
-                    deleted += cursor.rowcount
+                ]
+                deleted = 0
+                for session in stale:
+                    for table in (*_TABLES, "ledger_sessions"):
+                        cursor = self._db.execute(
+                            f"DELETE FROM {table} WHERE session = ?",  # fixed names
+                            (session,),
+                        )
+                        if table in _TABLES:
+                            deleted += cursor.rowcount
+                self._db.execute("COMMIT")
+            except BaseException:
+                self._db.rollback()
+                raise
         return deleted
 
 

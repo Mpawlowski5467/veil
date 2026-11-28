@@ -1,6 +1,7 @@
 """A bundled runtime stays pinned and dispatches only known entry points."""
 
 import json
+import os
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -16,12 +17,13 @@ def test_python_worker_is_isolated_from_cwd_and_pythonpath(tmp_path):
     result = subprocess.run(
         runtime.command("cli", "--help"),
         cwd=tmp_path,
-        env={"PYTHONPATH": str(tmp_path)},
+        env={**os.environ, "PYTHONPATH": str(tmp_path)},
         capture_output=True,
         text=True,
-        check=True,
+        check=False,
         timeout=10,
     )
+    assert result.returncode == 0, result.stderr
     assert "Mask personal data" in result.stdout
 
 

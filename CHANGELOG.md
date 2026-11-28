@@ -2,6 +2,25 @@
 
 ## Unreleased
 
+### Review fixes and native desktop refinement
+
+- Mask multiline JSON secrets and indented quoted YAML secrets, including
+  escaped keys and values, before requests reach a provider.
+- Refresh active gateway sessions once per request so retention cleanup keeps
+  restoration mappings and replay history that are still in use.
+- Reject malformed or oversized gateway readiness proofs without crashing
+  diagnostics, and distinguish Codex subcommands from prompt/file arguments.
+- Refine the desktop with native macOS controls, a compact sidebar, quieter
+  colors, simpler status and settings summaries, and responsive preview panes.
+- Keep masked output and diagnostics reachable by keyboard, reveal focused
+  Settings controls, and close diagnostics independently of the main window.
+- Initialize card geometry before first mapping to prevent blank preview fields
+  when opening the page after startup.
+- Update vulnerable PDF/image/audio/runtime dependencies. Desktop, tray, OCR,
+  and voice extras now require Python 3.11; the base and PDF retain Python 3.10.
+- Record exact source provenance and consistent candidate/build versions in
+  Mac artifacts; reject mismatched installed wheels before packaging.
+
 ### 1.0.0rc1 — feature freeze and local macOS candidate
 
 - Freeze the existing desktop, startup, name recognition, PDF, OCR, local voice,

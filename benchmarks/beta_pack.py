@@ -17,8 +17,36 @@ FILES = (
     ("beta/workspace/contact.txt", "workspace/contact.txt"),
     ("beta/workspace/example.py", "workspace/example.py"),
     ("beta/workspace/example.env", "workspace/example.env"),
+    ("docs/openai-integration.md", "docs/openai-integration.md"),
+    ("docs/upgrading.md", "docs/upgrading.md"),
     ("LICENSE", "LICENSE"),
 )
+_SOURCE_DOCS = "https://github.com/Mpawlowski5467/veil/blob/main/"
+
+
+def _content(source: str) -> str:
+    """Keep checkout links local and adapt only known guide links in the pack."""
+    content = (ROOT / source).read_text(encoding="utf-8")
+    if source == "beta/extra-tests.md":
+        for guide in ("openai-integration.md", "upgrading.md"):
+            content = content.replace(f"(../docs/{guide})", f"(docs/{guide})")
+    elif source == "docs/openai-integration.md":
+        # These supplementary references are not included in the fictional pack.
+        for guide in (
+            "chat-workflow.md",
+            "providers.md",
+            "background-gateway.md",
+            "verification.md",
+        ):
+            content = content.replace(f"({guide})", f"({_SOURCE_DOCS}docs/{guide})")
+        for anchor in (
+            "register-names-and-other-private-values",
+            "understand-the-boundaries",
+        ):
+            content = content.replace(
+                f"(../README.md#{anchor})", f"({_SOURCE_DOCS}README.md#{anchor})"
+            )
+    return content
 
 
 def build(output: Path) -> Path:
@@ -33,7 +61,7 @@ def build(output: Path) -> Path:
             info.external_attr = 0o100644 << 16
             info.compress_type = zipfile.ZIP_DEFLATED
             # Normalize checkout line endings for reproducible cross-platform packs.
-            content = (ROOT / source).read_text(encoding="utf-8")
+            content = _content(source)
             pack.writestr(info, content.encode("utf-8"))
     return destination
 

@@ -2,17 +2,18 @@
 
 from __future__ import annotations
 
-import hashlib
 import importlib.metadata
 import json
 import os
 import platform
+import plistlib
 import subprocess
 import sys
 import sysconfig
 from pathlib import Path
 
 from PIL import Image
+from provenance import bundle_versions, source_manifest
 
 import veil
 
@@ -50,19 +51,16 @@ def main() -> None:
                 if path.is_file():
                     notices.append(path.read_text(encoding="utf-8", errors="replace"))
     (generated / "THIRD-PARTY-NOTICES.txt").write_text("\n".join(notices))
-    source_hash = hashlib.sha256()
     package_root = Path(veil.__file__).resolve().parent
-    for path in sorted(package_root.rglob("*")):
-        if path.is_file() and "__pycache__" not in path.parts:
-            source_hash.update(str(path.relative_to(package_root)).encode())
-            source_hash.update(path.read_bytes())
+    provenance = source_manifest(ROOT, package_root)
+    versions = bundle_versions(veil.__version__, provenance["source_git_commit_count"])
     manifest = {
         "version": veil.__version__,
         "architecture": "arm64",
         "build_os": platform.mac_ver()[0],
         "python": platform.python_version(),
-        "source_state": "working-tree candidate; not a published release",
-        "source_sha256": source_hash.hexdigest(),
+        **provenance,
+        "bundle_versions": versions,
         "signing": "Developer ID requested"
         if os.environ.get("VEIL_CODESIGN_IDENTITY")
         else "ad-hoc; not notarized",
@@ -103,6 +101,10 @@ def main() -> None:
         ],
         check=True,
     )
+    with (output / "Veil.app/Contents/Info.plist").open("rb") as source:
+        info = plistlib.load(source)
+    if any(info.get(key) != value for key, value in versions.items()):
+        raise RuntimeError("Built app versions do not match its source manifest.")
     print(f"Built {output / 'Veil.app'}")
 
 

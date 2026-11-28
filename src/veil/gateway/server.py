@@ -120,6 +120,13 @@ class Session:
     users: int = 0  # requests using it now; kept by `Sessions`
     chat_masker: ChatRequestMasker | None = None
 
+    def touch(self) -> None:
+        """Keep persistent mappings and replay history for an active request."""
+        for part in (self.shield.vault, self.ledger):
+            touch = getattr(part, "touch", None)
+            if callable(touch):
+                touch()
+
     def close(self) -> None:
         """Close the vault and ledger, if they hold open files."""
         for part in (self.ledger, self.shield.vault):
@@ -196,6 +203,11 @@ class Sessions:
             # opened session must not be closed before this request uses it.
             self._close_extra()
         try:
+            # Cached masking and replay can use a session without storing any
+            # new values. Count the request itself as activity in both stores.
+            # Do not hold the sessions lock while waiting for a database writer.
+            with session.lock:
+                session.touch()
             yield session
         finally:
             with self._lock:

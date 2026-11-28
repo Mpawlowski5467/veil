@@ -70,7 +70,7 @@ relaunch the client.
 
 Open `example.env` locally. Its values are invented and do not work as credentials.
 
-| Example | Expected in 0.6.0b2 |
+| Example | Expected in 1.0.0rc1 |
 | --- | --- |
 | `DATABASE_PASSWORD="orchard-demo-724"` | The quoted password is automatically masked. |
 | `ADMIN_PASSWORD=admin` | The bare, code-looking value can leave unchanged, even with review on. |
@@ -167,7 +167,7 @@ These change more than the basic CLI exercise. Try them only if they are part
 of what you want to test; **Not tried** is fine.
 
 - **Codex desktop:** follow the versioned
-  [desktop setup guide](https://github.com/Mpawlowski5467/veil/blob/v0.6.0b2/docs/openai-integration.md).
+  [desktop setup guide](../docs/openai-integration.md).
   This pack already installed the wheel and desktop extra: skip its source-checkout
   `pip install '.[desktop]'` step. From `workspace/`, replace bare `veil` in its
   commands with `../.venv/bin/python -m veil --data-dir ../beta-data` on
@@ -180,7 +180,7 @@ of what you want to test; **Not tried** is fine.
   Undoing routing does not stop a gateway. Native Windows uses a
   foreground gateway; background service management is not supported there.
 - **Veil upgrade/rollback:** follow the
-  [installed-wheel guide](https://github.com/Mpawlowski5467/veil/blob/v0.6.0b2/docs/upgrading.md)
+  [installed-wheel guide](../docs/upgrading.md)
   using fictional data and a private backup. Record exact versions and whether
   values still restore. Keep backups and configurations out of feedback.
 

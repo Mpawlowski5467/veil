@@ -1,4 +1,5 @@
 # PyInstaller spec: both executables share one read-only app runtime.
+import json
 import os
 from pathlib import Path
 
@@ -7,6 +8,10 @@ from veil import __version__
 
 root = Path(SPECPATH)
 generated = Path(os.environ["VEIL_BUNDLE_RESOURCES"])
+manifest = json.loads((generated / "build-manifest.json").read_text())
+if manifest["version"] != __version__:
+    raise ValueError("The build manifest does not match the installed candidate.")
+versions = manifest["bundle_versions"]
 datas = collect_data_files("veil")
 datas += collect_data_files("faster_whisper")
 for package in ("veil", "spacy", "faster-whisper", "pypdfium2", "sounddevice"):
@@ -44,13 +49,11 @@ helper = EXE(
 app = BUNDLE(
     gui, helper, a.binaries, a.datas, name="Veil.app",
     icon=str(generated / "Veil.icns"), bundle_identifier="org.veil.desktop",
-    version=__version__,
+    version=versions["CFBundleShortVersionString"],
     info_plist={
         "CFBundleDisplayName": "Veil",
         "CFBundleName": "Veil",
-        "CFBundleShortVersionString": "1.0.0",
-        "CFBundleVersion": "1.0.0b1",
-        "VeilReleaseVersion": __version__,
+        **versions,
         "NSHighResolutionCapable": True,
         "LSBackgroundOnly": False,
         "LSMinimumSystemVersion": "14.0",

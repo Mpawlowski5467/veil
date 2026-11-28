@@ -10,6 +10,7 @@ a whole chain against a fake API.
 import http.client
 import http.server
 import json
+import os
 import re
 import threading
 
@@ -527,7 +528,10 @@ def test_new_paths_keep_the_protocol_words_as_they_are(tmp_path, monkeypatch):
     assert '"brand_new",' in vocab.read_text()
 
 
-def test_a_kept_folder_must_be_a_census_run(tmp_path, capsys):
+def test_a_kept_folder_must_be_a_census_run(tmp_path, capsys, monkeypatch):
+    monkeypatch.setattr(
+        c.signal, "signal", lambda *_: pytest.fail("analysis changed signal handlers")
+    )
     assert c.main(["--from", str(tmp_path)]) == 3
     assert "not a census run folder" in capsys.readouterr().err
     (tmp_path / "data").mkdir()
@@ -535,6 +539,7 @@ def test_a_kept_folder_must_be_a_census_run(tmp_path, capsys):
     assert c.main(["--from", str(tmp_path)]) == 2  # nothing ran in it
 
 
+@pytest.mark.skipif(os.name != "posix", reason="POSIX live census process cleanup")
 def test_the_sweep_ends_only_what_names_the_run_folder(tmp_path, monkeypatch):
     import subprocess
     import sys

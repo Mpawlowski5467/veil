@@ -1,13 +1,13 @@
 # Try Veil: beta tester guide
 
-**For Veil 0.6.0b2 · Guide updated October 4, 2026**
+**For Veil 1.0.0rc1 · Guide updated November 28, 2026**
 
 Help us find confusing steps, broken workflows, and gaps in masking. You do not
 need to finish every exercise. A report that says where you got stuck is useful.
 
 | Choose your test | Time | What you need |
 | --- | --- | --- |
-| **Start here: local check** | About 10 minutes | Python 3.10 or newer |
+| **Start here: local check** | About 10 minutes | Python 3.11 or newer |
 | **Then try an AI client** | Another 20–30 minutes | Claude Code or Codex CLI, installed and signed in |
 | **Optional deeper tests** | At your own pace | [Extra exercises](extra-tests.md) |
 
@@ -21,23 +21,23 @@ required for this test.
 
 ## 1. Install and run the local check
 
-If you cloned or downloaded this repository, open a terminal in its **`beta/`
-folder** and skip the ZIP download below.
+Use the **1.0.0rc1 candidate wheel and beta ZIP supplied together**. This is a
+release candidate for testing, not a published stable release. Check their
+SHA-256 hashes against the accompanying `SHA256SUMS` before installing.
 
-Otherwise, download the beta ZIP from the
-[0.6.0b2 release page](https://github.com/Mpawlowski5467/veil/releases/tag/v0.6.0b2),
-or use the revised ZIP sent with this guide. Extract it, then open a terminal
-**inside the folder containing `check.py`, `feedback.md`, and `workspace/`**.
-Do not run commands inside the ZIP viewer.
+Extract the ZIP, then open a terminal **inside the folder containing `check.py`,
+`feedback.md`, and `workspace/`**. Copy `veil-1.0.0rc1-py3-none-any.whl` into that
+folder. Do not run commands inside the ZIP viewer. From a source checkout, use
+the `beta/` folder and copy the matching built candidate wheel there.
 
 Run the commands for your system. They create a separate Python environment
-inside this folder and install the published 0.6.0b2 wheel.
+inside this folder and install that local candidate wheel.
 
 **macOS or Linux**
 
 ```bash
 python3 -m venv .venv
-.venv/bin/python -m pip install 'veil[desktop] @ https://github.com/Mpawlowski5467/veil/releases/download/v0.6.0b2/veil-0.6.0b2-py3-none-any.whl'
+.venv/bin/python -m pip install './veil-1.0.0rc1-py3-none-any.whl[desktop]'
 .venv/bin/python check.py
 ```
 
@@ -45,14 +45,14 @@ python3 -m venv .venv
 
 ```powershell
 py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install 'veil[desktop] @ https://github.com/Mpawlowski5467/veil/releases/download/v0.6.0b2/veil-0.6.0b2-py3-none-any.whl'
+.\.venv\Scripts\python.exe -m pip install './veil-1.0.0rc1-py3-none-any.whl[desktop]'
 .\.venv\Scripts\python.exe check.py
 ```
 
 No environment activation or PowerShell execution-policy change is needed.
-If Python is missing or older than 3.10, install a supported version first.
+If Python is missing or older than 3.11, install a supported version first.
 
-**Success:** all five checks say `PASS` (or `pass` in the original release pack).
+**Success:** all five checks say `PASS` and `beta-check.json` reports `1.0.0rc1`.
 They test registration, masking, restoration, forgetting, and registration
 removal. The script saves `beta-check.json`; it sends nothing automatically,
 changes no client settings, and does not touch your clipboard.
@@ -207,13 +207,13 @@ not a public issue.
 | What you see | What to do |
 | --- | --- |
 | `check.py` or the Python path cannot be found | For step 1, use the folder containing `check.py`. For steps 2–6, use its `workspace/` subfolder. |
-| Python or `py` is not found | Install Python 3.10 or newer, reopen the terminal, and retry step 1. |
+| Python or `py` is not found | Install Python 3.11 or newer, reopen the terminal, and retry step 1. |
 | The report already exists | Add `--output beta-check-2.json`; the script deliberately keeps the first report. |
 | Claude or Codex is not found, or sign-in is needed | Install/sign in to your chosen client first, or submit the local-only result. |
 | `pending` verification | Confirm you sent the generated prompt in the Veil-launched client and waited for its reply. |
 | `incomplete`, `expired`, an error, or a model refusal | Record the state and the step. An expired probe needs a new `verify` prompt. Repeated failures are useful feedback. |
 | Multiple gateways | Use the address Veil displays for this client with `--gateway-url` on both verification commands. |
 
-This guide targets the published **0.6.0b2** wheel. Fixes described as unreleased
-in the repository are not included in that wheel. Editing this guide does not
-change the published release assets.
+This guide targets the supplied **1.0.0rc1** wheel. Keep its checksum and source
+commit with your results; the version string alone does not identify a rebuilt
+candidate. Do not substitute an older published wheel for these exercises.

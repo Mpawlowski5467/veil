@@ -10,7 +10,7 @@ Veil runs on your computer. It replaces detected values with placeholders such a
 `[EMAIL_1]`, then restores the originals in the model's response. Use it with
 Claude Code, Codex, or your own Python integration.
 
-**1.0.0rc1 · Unreleased candidate · Python 3.10+ · Dependency-free base library · [MIT](LICENSE)**
+**1.0.0rc1 · Unreleased candidate · Python 3.10+ base / 3.11+ desktop · Dependency-free base library · [MIT](LICENSE)**
 
 [Try the beta](beta/README.md) · [Python quickstart](#use-veil-in-python) · [What gets masked](#what-veil-detects) · [Limits](#understand-the-boundaries) · [Guides](#guides)
 
