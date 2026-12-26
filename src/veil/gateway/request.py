@@ -477,6 +477,8 @@ class RequestMasker:
                 out[key] = self._guard(self._strings, value, "stop_sequences")
             elif key == "safeguards":
                 out[key] = self._guard(self._safeguards, value)
+            elif key == "mcp_servers":
+                out[key] = self._guard(self._mcp_servers, value)
             else:
                 out.update(self._unknown_fields({key: value}, ""))
         if self._note is not None and isinstance(out.get("messages"), list):
@@ -971,6 +973,26 @@ class RequestMasker:
         merged = {**masked, **fields}
         return {key: merged[key] for key in whole if key in merged}
 
+    def _mcp_servers(self, value: Any) -> Any:
+        """MCP servers the API itself connects to, masked but for their logins.
+
+        The API signs in to each server with ``authorization_token``, so a
+        placeholder there would only break the connection. A client puts it
+        in this field for the API to use; the model never sees it.
+        """
+        path = "mcp_servers"
+        servers: list[Any] = []
+        for i, server in enumerate(_list(value, path)):
+            login: dict[str, Any] = {}
+            if isinstance(server, dict) and isinstance(
+                server.get("authorization_token"), str
+            ):
+                login = {"authorization_token": server["authorization_token"]}
+                server = {k: v for k, v in server.items() if k not in login}
+            masked = self._unknown(server, f"{path}[{i}]")
+            servers.append({**masked, **login} if login else masked)
+        return servers
+
     def _unknown_fields(self, fields: Mapping[str, Any], prefix: str) -> dict[str, Any]:
         """Mask fields this gateway has no rule for; note any it can't."""
         out: dict[str, Any] = {}
@@ -1041,7 +1063,7 @@ class RequestMasker:
             return text if self._id_ok(text) else self._text(text)
         if key is not None and _NAME_KEY.fullmatch(key) and text in self._exposed:
             return text
-        return self._text(text)
+        return self._text(text, field_name=key)
 
     def _number_clean(self, number: float, key: str | None) -> bool:
         """Whether a number holds nothing masking would change in its digits.
@@ -1081,6 +1103,8 @@ class RequestMasker:
                 return self._sent_by_api(value)
             if key == "type":
                 return _TYPE_NAME.fullmatch(value) is not None and self._ident_ok(value)
+            if key is not None and credential_type(key):
+                return self._text(value, field_name=key) == value
             return self._clean(value)
         if isinstance(value, bool) or value is None:
             return True

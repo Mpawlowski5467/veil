@@ -1623,3 +1623,61 @@ def test_the_protocol_words_cover_the_census():
     assert seen <= WORDS
     assert all(re.fullmatch(r"[A-Za-z_$][A-Za-z0-9_$-]{0,63}", word) for word in WORDS)
     assert_fictional(" ".join(sorted(WORDS)))
+
+
+class TestCredentialsWithoutARule:
+    """A credential's field name counts wherever the field turns up."""
+
+    SECRET = "Tr0ub4dor-horse"
+
+    @pytest.mark.parametrize("name", ["password", "apiKey", "client_secret"])
+    def test_in_a_new_top_level_field(self, name):
+        masker, shield, _ = make_masker()
+        body = {"messages": [], "new_field": {"deep": [{name: self.SECRET}]}}
+        sent = masker.mask(body)["new_field"]["deep"][0][name]
+        assert self.SECRET not in sent
+        assert shield.restore(sent).text == self.SECRET
+
+    def test_in_a_new_block_type(self):
+        masker, _, _ = make_masker()
+        block = {"type": "new_block", "password": self.SECRET, "text": "hello"}
+        body = {"messages": [{"role": "user", "content": [block]}]}
+        sent = masker.mask(body)["messages"][0]["content"][0]
+        assert sent == {
+            "type": "new_block",
+            "password": "[PASSWORD_1]",
+            "text": "hello",
+        }
+
+    def test_in_a_new_tool_result_field(self):
+        masker, _, _ = make_masker()
+        result = {
+            "type": "tool_result",
+            "tool_use_id": "toolu_7",
+            "content": "ok",
+            "structured_content": {"db": {"password": self.SECRET}},
+        }
+        body = tool_use_body({})
+        body["messages"].append({"role": "user", "content": [result]})
+        assert self.SECRET not in json.dumps(masker.mask(body))
+
+    def test_an_mcp_login_reaches_the_api_and_the_rest_is_masked(self):
+        masker, _, _ = make_masker()
+        server = {
+            "type": "url",
+            "url": "https://mcp.example.com/sse",
+            "name": "notes",
+            "authorization_token": self.SECRET,
+            "description": f"Ask {EMAIL}",
+            "password": "fictional-orchard-72",
+        }
+        sent = masker.mask({"messages": [], "mcp_servers": [server]})["mcp_servers"]
+        assert sent == [
+            {**server, "description": "Ask [EMAIL_1]", "password": "[PASSWORD_1]"}
+        ]
+
+    @pytest.mark.parametrize("value", ["notes", {"a": 1}])
+    def test_mcp_servers_must_be_a_list(self, value):
+        masker, _, _ = make_masker()
+        with pytest.raises(UnsupportedRequestError, match="mcp_servers"):
+            masker.mask({"messages": [], "mcp_servers": value})
