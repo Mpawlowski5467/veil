@@ -97,6 +97,13 @@ class TestPreToolUse:
             == 2
         )
 
+    @pytest.mark.parametrize(
+        ("text", "found"),
+        [("Library of Lima", 0), ("ask Li today", 1), ("Li", 1), ("(Li)", 1)],
+    )
+    def test_a_short_name_counts_as_a_whole_word(self, text, found):
+        assert hooks.count_values({"query": text}, ["Li"]) == found
+
 
 class TestUserPromptSubmit:
     def test_routed_through_the_gateway(self, monkeypatch):

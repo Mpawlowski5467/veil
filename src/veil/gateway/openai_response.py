@@ -18,6 +18,9 @@ from .openai_request import opaque_key
 from .openai_tools import PrivateToolError, check_tool
 from .response import ResponseRestorer, StreamError, _event, _parse
 
+_CALLS = {"function_call", "custom_tool_call"}
+_STOPPED = {"failed", "incomplete", "cancelled"}
+
 
 class ResponsesRestorer:
     """Restore complete Responses output items and remember their masked form."""
@@ -110,7 +113,7 @@ class ResponsesRestorer:
                 self.ledger.record_tool_input(
                     opaque_key(item["id"]), encrypted, encrypted
                 )
-        elif kind in {"function_call", "custom_tool_call"}:
+        elif kind in _CALLS:
             key = "arguments" if kind == "function_call" else "input"
             if not isinstance(item.get(key), str) or not isinstance(
                 item.get("call_id"), str
@@ -125,12 +128,26 @@ class ResponsesRestorer:
         return out
 
     def response(self, response: Any) -> Any:
-        """Restore the output array in a complete response object."""
+        """Restore the output array in a complete response object.
+
+        A reply that failed or ran into a limit keeps the API's reason, but not
+        the tool calls it did not finish: a client must not run half an input.
+        """
         if not isinstance(response, dict) or not isinstance(
             response.get("output"), list
         ):
             raise StreamError("the API reply is not a Responses object")
-        return {**response, "output": [self.item(item) for item in response["output"]]}
+        output = response["output"]
+        if response.get("status") in _STOPPED:
+            output = [item for item in output if _finished(item)]
+        return {**response, "output": [self.item(item) for item in output]}
+
+
+def _finished(item: Any) -> bool:
+    """Whether an item of a stopped reply is no tool call, or a complete one."""
+    if not isinstance(item, dict) or item.get("type") not in _CALLS:
+        return True
+    return item.get("status") == "completed"
 
 
 @dataclass
@@ -261,10 +278,7 @@ class ResponsesStreamRestorer(ResponseRestorer):
                 return self._tool_piece(data, family, field_name, function)
         if kind == "response.output_item.added":
             item = data.get("item")
-            if isinstance(item, dict) and item.get("type") in {
-                "function_call",
-                "custom_tool_call",
-            }:
+            if isinstance(item, dict) and item.get("type") in _CALLS:
                 item_id, call_id = item.get("id"), item.get("call_id")
                 if not isinstance(item_id, str) or not isinstance(call_id, str):
                     raise StreamError("missing tool identity")
@@ -297,6 +311,8 @@ class ResponsesStreamRestorer(ResponseRestorer):
         elif kind in _TERMINAL:
             self.completed = kind == "response.completed"
             self.terminal_error = self.terminal_error or not self.completed
+            if not self.completed:
+                return self._stopped(data)
             if self._visible or any(not tool.emitted for tool in self._calls.values()):
                 raise StreamError("response completed with unfinished output")
             self._ended = True
@@ -309,6 +325,24 @@ class ResponsesStreamRestorer(ResponseRestorer):
             self._visible.clear()
             self._calls.clear()
         return self._emit(data)
+
+    def _stopped(self, data: dict[str, Any]) -> str:
+        """End a reply that the API stopped early, with the API's own reason."""
+        out = ""
+        for text in self._visible.values():
+            tail = text.stream.finish()
+            if tail:
+                out += self._emit({**text.template, "delta": tail})
+        self._visible.clear()
+        self._calls.clear()
+        self._ended = True
+        response = data.get("response")
+        if isinstance(response, dict) and isinstance(response.get("output"), list):
+            # The event names the reason, whether or not the object does.
+            stopped = {**response, "status": data["type"].partition(".")[2]}
+            output = self._restore.response(stopped)["output"]
+            data = {**data, "response": {**response, "output": output}}
+        return out + self._emit(data)
 
     def _text_key(self, data: dict[str, Any], family: str) -> tuple[str, str, int]:
         item_id = data.get("item_id")
