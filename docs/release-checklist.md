@@ -93,19 +93,23 @@ No participant testing has been claimed or performed by the automated suite.
 4. Write the release notes, then publish the draft by hand. The workflow refuses to
    change a published release.
 
-Do not upload archives built by hand in a working folder. Older ones contain private
+Do not upload archives built by hand in a working folder; they can contain private
 files. The beta archive has an explicit file allowlist; never archive a working data
 directory, environment, generated feedback, or live-test recordings.
 
+Changing the client version recorded in the compatibility matrix requires an
+actual observed check with that version. A selected live smoke suite does not
+advance the full Claude request census or validate every model/feature.
+
 ### PyPI
 
-The package name is `veil-mask`. **Nothing is on PyPI yet, and nobody has reserved the
-name.** The [publish workflow](../.github/workflows/publish.yml) is skipped until a
-maintainer completes this setup once:
+The package name is `veil-mask`. **Nothing is on PyPI yet.** The
+[publish workflow](../.github/workflows/publish.yml) is skipped until a maintainer
+completes this setup once:
 
 1. On PyPI, add a *pending trusted publisher*: project `veil-mask`, this repository,
    workflow `publish.yml`, environment `pypi`. This needs no password or token here.
-   It does not reserve the name; the first upload does.
+   Only the first upload claims the name.
 2. On GitHub, create the environment `pypi` and require your own approval for it.
 3. On GitHub, set the repository variable `PYPI_PUBLISHING` to `enabled`.
 
@@ -113,10 +117,6 @@ Then, for each release, start **Publish to PyPI** with the tag of a published Gi
 release. It uploads that release's files unchanged. PyPI never accepts the same version
 twice, so check the release first. After the first upload, change
 [the install guide](install.md), which says that Veil is not on PyPI.
-
-Changing the client version recorded in the compatibility matrix requires an
-actual observed check with that version. A selected live smoke suite does not
-advance the full Claude request census or validate every model/feature.
 
 ## Stable contracts and upgrade policy
 

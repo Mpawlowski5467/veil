@@ -26,6 +26,11 @@ uv run mypy --strict src
 uv run pyright src
 ```
 
+To build the wheel and source archive, run `uv build`, then
+`python packaging/check_archives.py`. It fails if an archive holds a file that Git does
+not track or misses a package file. The [release checklist](release-checklist.md)
+covers releases, which are built by a workflow and not by hand.
+
 The test command excludes live provider tests. It covers the README and Python
 guide examples, masking and restoration, streaming, overlaps, gateway requests
 against local fixtures, and randomized inputs. It makes no model calls.
