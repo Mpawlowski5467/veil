@@ -120,12 +120,6 @@ class DesktopWindow:
         self.show_page("Overview")
         self._button_states()
         self._menus()
-        self.root.bind("<Command-1>", lambda _: self.show_page("Overview"))
-        self.root.bind("<Command-2>", lambda _: self.show_page("Masking preview"))
-        self.root.bind("<Command-3>", lambda _: self.show_page("Settings"))
-        self.root.bind("<Control-1>", lambda _: self.show_page("Overview"))
-        self.root.bind("<Control-2>", lambda _: self.show_page("Masking preview"))
-        self.root.bind("<Control-3>", lambda _: self.show_page("Settings"))
 
     def _menus(self) -> None:
         menu = self.tk.Menu(self.root)
@@ -169,6 +163,18 @@ class DesktopWindow:
         help_menu.add_command(label="Local diagnostics", command=self._diagnostics)
         menu.add_cascade(label="Help", menu=help_menu)
         self.root.configure(menu=menu)
+
+        def open_page(name: str) -> Callable[[Any], None]:
+            return lambda _: self.show_page(name)
+
+        for index, name in enumerate(self.pages, start=1):
+            # Without "Key", Tk reads the digit as a mouse button.
+            self.root.bind(f"<{modifier}-Key-{index}>", open_page(name))
+        if self.root.tk.call("tk", "windowingsystem") == "x11":
+            # Tk maps Ctrl+A to "start of line" there, unlike the Edit menu.
+            for key in ("<Control-a>", "<Control-Lock-A>"):
+                self.root.event_delete("<<LineStart>>", key)
+                self.root.event_add("<<SelectAll>>", key)
         self.root.bind(f"<{modifier}-w>", lambda _: self.close())
         self.root.bind(f"<{modifier}-comma>", lambda _: self.show_page("Settings"))
         if sys.platform == "darwin":
@@ -619,7 +625,7 @@ class DesktopWindow:
             background=_BG,
             borderwidth=0,
             highlightthickness=0,
-            yscrollincrement=24,
+            yscrollincrement=1,
         )
         scrollbar = self.ttk.Scrollbar(
             workspace, command=self.viewport.yview, takefocus=False
@@ -638,6 +644,9 @@ class DesktopWindow:
         self.root.bind("<MouseWheel>", self._scroll)
         self.root.bind("<Button-4>", self._scroll)
         self.root.bind("<Button-5>", self._scroll)
+        with contextlib.suppress(self.tk.TclError):
+            # Tk 9 reports trackpad scrolling separately; Tk 8.6 has no such event.
+            self.root.bind("<TouchpadScroll>", self._scroll)
         self.root.bind("<FocusIn>", self._reveal_focus, add="+")
 
     def _resize_content(self, event: Any = None) -> None:
@@ -670,18 +679,37 @@ class DesktopWindow:
             self.layout_timer = self.root.after(16, self._fit_content)
 
     def _scroll(self, event: Any) -> None:
-        if event.widget.winfo_class() in {"Text", "TCombobox", "Listbox"}:
-            return
-        self.scroll_restore = None
+        if event.widget.winfo_class() not in {"Text", "Listbox"}:
+            self._scroll_page(event)
+
+    def _scroll_page(self, event: Any) -> None:
+        notch = 24
         if event.num in {4, 5}:
-            amount = -1 if event.num == 4 else 1
+            distance = notch if event.num == 4 else -notch
+        elif event.type == self.tk.EventType.MouseWheel:
+            # One notch is 120, except on a Mac before Tk 9, where it is 1.
+            old_mac = sys.platform == "darwin" and self.tk.TkVersion < 8.7
+            distance = round(event.delta * notch / (1 if old_mac else 120))
         else:
-            amount = (
-                -int(event.delta / 120)
-                if abs(event.delta) >= 120
-                else -int(event.delta)
-            )
-        self.viewport.yview_scroll(amount, "units")
+            # A trackpad packs sideways and vertical pixels into one number; the
+            # vertical half is a signed 16-bit value.
+            distance = event.delta & 0xFFFF
+            if distance >= 0x8000:
+                distance -= 0x10000
+        if distance:
+            self.scroll_restore = None
+            self.viewport.yview_scroll(-distance, "units")
+
+    def _scroll_over(self, choice: Any) -> None:
+        """Scroll the page over a drop-down, instead of changing its value."""
+
+        def scroll(event: Any) -> str:
+            self._scroll_page(event)
+            return "break"
+
+        for name in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<TouchpadScroll>"):
+            with contextlib.suppress(self.tk.TclError):
+                choice.bind(name, scroll)
 
     def _reveal_focus(self, event: Any) -> None:
         """Keep keyboard focus visible inside the scrolling page."""
@@ -874,7 +902,6 @@ class DesktopWindow:
         self.record_button.pack(side="left", padx=(0, 8))
         self.discard_recording = self._button(tools, "Discard", self._discard_recording)
         self.discard_recording.pack(side="left")
-        self._button(tools, "Use an example", self._example).pack(side="right")
         self.pdf_detail = self._label(
             page,
             "Import documents or English audio. Set up voice in Settings.",
@@ -913,7 +940,8 @@ class DesktopWindow:
             "Preview masking",
             self._mask_preview,
             primary=True,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 8))
+        self._button(actions, "Use an example", self._example).pack(side="left")
         self._button(actions, "Clear", self._clear_preview).pack(side="right")
         self._label(
             page,
@@ -978,6 +1006,7 @@ class DesktopWindow:
             font=(self.font, 11),
         )
         self.provider_choice.pack(anchor="w", pady=(12, 10))
+        self._scroll_over(self.provider_choice)
         self.provider_choice.bind(
             "<<ComboboxSelected>>", lambda _: setattr(self, "provider_dirty", True)
         )
@@ -1109,22 +1138,27 @@ class DesktopWindow:
             row=0, column=1, sticky="w", pady=(0, 6)
         )
         self.kind = self.tk.StringVar(value="PERSON")
-        self.ttk.Combobox(
+        self.kind_choice = self.ttk.Combobox(
             labels,
             textvariable=self.kind,
             values=("PERSON", "ORGANIZATION", "LOCATION"),
             state="readonly",
             width=16,
             font=(self.font, 10),
-        ).grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        )
+        self.kind_choice.grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        self._scroll_over(self.kind_choice)
         self.private = self.tk.StringVar()
-        self.ttk.Entry(
+        self.private_entry = self.ttk.Entry(
             labels,
             textvariable=self.private,
             show="•",
             width=20,
             font=(self.font, 11),
-        ).grid(row=1, column=1, sticky="ew", padx=(0, 10))
+        )
+        self.private_entry.grid(row=1, column=1, sticky="ew", padx=(0, 10))
+        for key in ("<Return>", "<KP_Enter>"):
+            self.private_entry.bind(key, lambda _: self._register())
         self._button(
             labels,
             "Register",

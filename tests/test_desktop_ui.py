@@ -8,7 +8,7 @@ import time
 
 import pytest
 
-from veil.desktop import DesktopController
+from veil.desktop import PROVIDER_MODES, DesktopController
 from veil.desktop_ui import DesktopWindow
 from veil.gateway.config import SettingsError
 
@@ -605,6 +605,8 @@ def test_every_page_fits_minimum_width_without_clipped_controls(window):
     window.root.deiconify()
     errors = []
     window.root.report_callback_exception = lambda *args: errors.append(args)
+    # The label while recording is the longer one.
+    window.record_button.configure(text="Stop & transcribe")
     for width, height in ((1160, 820), (840, 640), (980, 720)):
         window.root.geometry(f"{width}x{height}")
         for name in window.pages:
@@ -618,6 +620,7 @@ def test_every_page_fits_minimum_width_without_clipped_controls(window):
             right = left + window.viewport.winfo_width()
             for button in [*window.buttons, window.provider_choice]:
                 if button.winfo_ismapped():
+                    assert button.winfo_width() >= button.winfo_reqwidth()
                     assert button.winfo_rootx() >= left
                     assert button.winfo_rootx() + button.winfo_width() <= right
     assert errors == []
@@ -692,6 +695,108 @@ def test_native_view_menu_switches_pages_without_running_gateway(window):
     assert window.current_page == "Settings"
     assert not window.pending
     assert not window.controller.directory.exists()
+
+
+MODIFIER = "Command" if sys.platform == "darwin" else "Control"
+
+
+def test_number_keys_switch_pages(window):
+    show_window(window)
+    window.root.focus_force()
+    pump(window, lambda: window.root.focus_get() is not None)
+    for key, page in ((2, "Masking preview"), (3, "Settings"), (1, "Overview")):
+        window.root.event_generate(f"<{MODIFIER}-KeyPress-{key}>")
+        window.root.update()
+        assert window.current_page == page
+
+
+@pytest.mark.parametrize("held", [0, 0x4, 0x8], ids=["none", "control", "mod1"])
+@pytest.mark.parametrize("button", [1, 2, 3])
+def test_clicks_never_switch_pages(window, held, button):
+    # Mod1 is Command on a Mac and NumLock on Windows, where it is often on.
+    show_window(window)
+    window.show_page("Masking preview")
+    pump(window, lambda: window.transition is None and window.layout_timer is None)
+    window.source.event_generate(f"<ButtonPress-{button}>", x=8, y=8, state=held)
+    window.source.event_generate(f"<ButtonRelease-{button}>", x=8, y=8, state=held)
+    window.root.update()
+    assert window.current_page == "Masking preview"
+
+
+def show_settings(window):
+    show_window(window)
+    window.root.geometry("900x640")
+    window.show_page("Settings")
+    pump(window, lambda: window.transition is None and window.layout_timer is None)
+    window.root.update()
+    assert window.viewport.canvasy(0) == 0
+
+
+def trackpad(window, widget, down, sideways=0):
+    packed = (sideways & 0xFFFF) << 16 | (-down & 0xFFFF)
+    window.root.tk.call(
+        "event", "generate", str(widget), "<TouchpadScroll>", "-delta", packed
+    )
+    window.root.update()
+
+
+def test_trackpad_scrolls_the_page_by_pixels(window):
+    if window.tk.TkVersion < 8.7:
+        pytest.skip("this Tk reports trackpad scrolling as wheel events")
+    show_settings(window)
+    for _ in range(10):
+        trackpad(window, window.provider_label, 7)
+    assert window.viewport.canvasy(0) == 70
+    trackpad(window, window.provider_label, 0, sideways=40)
+    trackpad(window, window.provider_label, 0, sideways=-40)
+    assert window.viewport.canvasy(0) == 70
+    trackpad(window, window.provider_label, -500)
+    assert window.viewport.canvasy(0) == 0
+
+
+def test_scrolling_over_a_choice_moves_the_page_and_keeps_the_choice(window):
+    show_settings(window)
+    window.provider_mode.set(next(iter(PROVIDER_MODES)))
+    before = window.provider_mode.get(), window.kind.get()
+    notch = -1 if sys.platform == "darwin" and window.tk.TkVersion < 8.7 else -120
+    window.provider_choice.event_generate("<MouseWheel>", delta=notch)
+    window.root.update()
+    assert window.viewport.canvasy(0) == 24
+    window.kind_choice.event_generate("<MouseWheel>", delta=notch)
+    window.root.update()
+    assert window.viewport.canvasy(0) == 48
+    if window.tk.TkVersion >= 8.7:
+        trackpad(window, window.provider_choice, 30)
+        assert window.viewport.canvasy(0) == 78
+    assert (window.provider_mode.get(), window.kind.get()) == before
+    assert not window.provider_dirty
+
+
+def test_return_registers_the_private_value(window, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        window.controller,
+        "register",
+        lambda kind, value: calls.append((kind, value)) or "Value registered.",
+    )
+    show_settings(window)
+    window._receive()
+    window.private_entry.focus_force()
+    window.private.set("Jan Nowak")
+    pump(window, lambda: window.root.focus_get() is window.private_entry)
+    window.private_entry.event_generate("<Return>")
+    pump(window, lambda: not window.pending and bool(calls))
+    assert calls == [("PERSON", "Jan Nowak")]
+
+
+def test_select_all_matches_the_edit_menu(window):
+    keys = window.root.tk.call("event", "info", "<<SelectAll>>")
+    assert f"<{'Mod1' if sys.platform == 'darwin' else 'Control'}-Key-a>" in [
+        str(key) for key in keys
+    ]
+    assert "<Control-Key-a>" not in window.root.event_info("<<LineStart>>") or (
+        sys.platform == "darwin"
+    )
 
 
 def descendants(widget):
