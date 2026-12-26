@@ -519,6 +519,11 @@ def _parser() -> argparse.ArgumentParser:
         controls.add_argument(
             "--config", type=Path, help="Codex setup configuration path"
         )
+        if operation == "desktop":
+            # Internal: the menu-bar icon calls its window forward through stdin.
+            controls.add_argument(
+                "--from-tray", action="store_true", help=argparse.SUPPRESS
+            )
     startup = commands.add_parser("startup", help="manage opt-in user login startup")
     startup.add_argument("operation", choices=("enable", "disable", "status"))
     startup.add_argument("--config", type=Path, help="Codex setup configuration path")
@@ -791,8 +796,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         if options.command in {"desktop", "tray"}:
             from .desktop import run_desktop, run_tray
 
-            run_controls = run_tray if options.command == "tray" else run_desktop
-            return run_controls(options.data_dir, options.config)
+            if options.command == "tray":
+                return run_tray(options.data_dir, options.config)
+            return run_desktop(
+                options.data_dir, options.config, from_tray=options.from_tray
+            )
         if options.command == "voice":
             from .voice_model import model_ready, setup_model
 

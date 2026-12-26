@@ -6,6 +6,7 @@ import base64
 import contextlib
 import importlib
 import io
+import os
 import queue
 import sys
 import threading
@@ -63,6 +64,7 @@ class DesktopWindow:
         self.messagebox = messagebox
         self.controller = controller
         self.closed = False
+        self.summoned = threading.Event()  # The menu-bar icon wants this window.
         self.recording: MicrophoneRecording | None = None
         self.inserted = ""  # Text the app put in Original, not the user's own.
         self.record_lock = threading.Lock()
@@ -1549,6 +1551,11 @@ class DesktopWindow:
     def _receive(self) -> None:
         if self.closed:
             return
+        if self.summoned.is_set():
+            self.summoned.clear()
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
         progress = self.controller.progress
         if self.pending and progress is not None:
             received, total = (round(size / 1_000_000) for size in progress)
@@ -1943,6 +1950,17 @@ class DesktopWindow:
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.control_executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
+
+    def listen(self, source: int) -> None:
+        """Come forward whenever the menu-bar icon writes to this pipe."""
+
+        def read() -> None:
+            # Unbuffered, because a buffered read would block interpreter exit.
+            with contextlib.suppress(OSError):
+                while os.read(source, 64):
+                    self.summoned.set()
+
+        threading.Thread(target=read, name="veil-summon", daemon=True).start()
 
     def run(self) -> int:
         """Read status, then run the native event loop."""

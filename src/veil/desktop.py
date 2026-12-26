@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import importlib
 import json
 import subprocess
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from .pdf_text import PDFText
     from .voice import VoiceText
 
+_POLL_SECONDS = 5
 PROVIDER_MODES = {
     "OpenAI · ChatGPT sign-in (Codex)": ("openai", "chatgpt"),
     "OpenAI · API key": ("openai", "api-key"),
@@ -243,11 +245,43 @@ class DesktopController:
         return transcribe_audio(recording.stop(), self.directory, self.cancelled)
 
 
-def run_desktop(data_dir: Path | None = None, config: Path | None = None) -> int:
+def run_desktop(
+    data_dir: Path | None = None,
+    config: Path | None = None,
+    *,
+    from_tray: bool = False,
+) -> int:
     """Open native controls without changing gateway or client settings."""
     from .desktop_ui import DesktopWindow
 
-    return DesktopWindow(DesktopController(data_dir, config)).run()
+    window = DesktopWindow(DesktopController(data_dir, config))
+    if from_tray:
+        window.listen(0)
+    return window.run()
+
+
+class _Controls:
+    """The controls window opened from the menu-bar icon; at most one at a time."""
+
+    def __init__(self, arguments: list[str]) -> None:
+        self._arguments = arguments
+        self._process: subprocess.Popen[bytes] | None = None
+
+    def open(self) -> None:
+        """Bring the open window forward, or open one."""
+        process = self._process
+        if process is not None and process.poll() is None:
+            assert process.stdin is not None
+            with contextlib.suppress(OSError):
+                process.stdin.write(b"\n")
+                return
+        self._process = subprocess.Popen(
+            self._arguments,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            bufsize=0,
+        )
 
 
 def run_tray(data_dir: Path | None = None, config: Path | None = None) -> int:
@@ -263,48 +297,60 @@ def run_tray(data_dir: Path | None = None, config: Path | None = None) -> int:
         raise SettingsError(
             "the tray backend could not connect to a graphical desktop"
         ) from None
+    from .tray_icon import create_tray_icon, on_main_thread
+
     controller = DesktopController(data_dir, config)
-    status = {"text": "Veil · checking gateway"}
+    arguments = ["desktop", "--from-tray"]
+    if config:
+        arguments += ["--config", str(config)]
+    controls = _Controls(isolated_command(controller.directory, *arguments))
+    title = "Veil · checking gateway"
+    failed_in: str | None = None  # The gateway state when an action failed.
     executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="veil-tray")
+    working = threading.Lock()
     stopped = threading.Event()
 
-    def action(work: Callable[[], Any]) -> Callable[..., None]:
-        def callback(*_: Any) -> None:
-            def execute() -> None:
+    def show(text: str) -> None:
+        nonlocal title
+        if text != title and not stopped.is_set():
+            title = icon.title = text
+            icon.update_menu()
+
+    def refresh(*, failed: bool = False, succeeded: bool = False) -> None:
+        """Keep a failure visible until an action succeeds or the state changes."""
+        nonlocal failed_in
+        state = str(service.service_status(controller.directory)["state"])
+        if failed:
+            failed_in = state
+        elif succeeded or state != failed_in:
+            failed_in = None
+        text = "action failed; open controls" if failed_in is not None else state
+        on_main_thread(lambda: show(f"Veil · {text}"))
+
+    def action(work: Callable[[], Any], *, gateway: bool = True) -> Callable[..., None]:
+        def execute() -> None:
+            with working:
                 try:
                     work()
-                    status["text"] = (
-                        "Veil · "
-                        + service.service_status(controller.directory)["state"]
-                    )
                 except Exception:
-                    status["text"] = "Veil · action failed; open controls"
-                icon.title = status["text"]
-                icon.update_menu()
+                    refresh(failed=True)
+                else:
+                    refresh(succeeded=gateway)
 
+        def callback(*_: Any) -> None:
             executor.submit(execute)
 
         return callback
-
-    def open_controls() -> None:
-        arguments = ["desktop"]
-        if config:
-            arguments += ["--config", str(config)]
-        process = subprocess.Popen(
-            isolated_command(controller.directory, *arguments),
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-        )
-        threading.Thread(target=process.wait, daemon=True).start()
 
     def quit_tray(*_: Any) -> None:
         stopped.set()
         icon.stop()
 
     menu = pystray.Menu(
-        pystray.MenuItem(lambda _: status["text"], None, enabled=False),
-        pystray.MenuItem("Open Veil controls", action(open_controls), default=True),
+        pystray.MenuItem(lambda _: title, None, enabled=False),
+        pystray.MenuItem(
+            "Open Veil controls", action(controls.open, gateway=False), default=True
+        ),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Start gateway", action(lambda: controller.gateway("start"))),
         pystray.MenuItem("Stop gateway", action(lambda: controller.gateway("stop"))),
@@ -314,18 +360,19 @@ def run_tray(data_dir: Path | None = None, config: Path | None = None) -> int:
         pystray.Menu.SEPARATOR,
         pystray.MenuItem("Quit menu (gateway stays running)", quit_tray),
     )
-    from .tray_icon import create_tray_icon
-
-    icon = create_tray_icon(pystray, status["text"], menu)
+    icon = create_tray_icon(pystray, title, menu)
 
     def setup(_: Any) -> None:
-        icon.visible = True
-        while not stopped.wait(5):
-            status["text"] = (
-                "Veil · " + service.service_status(controller.directory)["state"]
-            )
-            icon.title = status["text"]
-            icon.update_menu()
+        on_main_thread(lambda: setattr(icon, "visible", True))
+        while True:
+            # An action reports its own result; a poll must not wait for it.
+            if working.acquire(blocking=False):
+                try:
+                    refresh()
+                finally:
+                    working.release()
+            if stopped.wait(_POLL_SECONDS):
+                return
 
     try:
         icon.run(setup=setup)

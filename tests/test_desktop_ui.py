@@ -635,6 +635,31 @@ def test_quiet_poll_never_locks_controls_or_drops_user_action(window):
         release_action.set()
 
 
+def test_menu_bar_icon_calls_an_open_window_forward(window, monkeypatch):
+    raised = []
+    monkeypatch.setattr(window.root, "lift", lambda: raised.append("lift"))
+    monkeypatch.setattr(window.root, "focus_force", lambda: raised.append("focus"))
+    source, sender = os.pipe()
+    try:
+        window.listen(source)
+        show_window(window)
+        window.root.iconify()
+        window._receive()
+        assert not raised
+        os.write(sender, b"\n")
+        pump(window, lambda: raised == ["lift", "focus"])
+        pump(window, lambda: window.root.state() == "normal")
+    finally:
+        os.close(sender)
+    # The menu can quit without closing the window it opened.
+    pump(
+        window,
+        lambda: "veil-summon" not in [thread.name for thread in threading.enumerate()],
+    )
+    os.close(source)
+    assert not window.closed
+
+
 @pytest.fixture
 def slow_import(window, monkeypatch, tmp_path):
     """Import a PDF with a real worker process that never answers."""

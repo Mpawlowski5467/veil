@@ -142,7 +142,7 @@ def test_preview_is_bounded(tmp_path):
 def test_cli_dispatches_controls_with_explicit_context(tmp_path, monkeypatch):
     calls = []
     monkeypatch.setattr(
-        "veil.desktop.run_desktop", lambda *args: calls.append(args) or 0
+        "veil.desktop.run_desktop", lambda *args, **_: calls.append(args) or 0
     )
     config = tmp_path / "config.toml"
     assert (
