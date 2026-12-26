@@ -2,10 +2,11 @@
 
 Run these commands from the repository root with Python 3.11 or newer and `uv`.
 The full-feature lock starts at 3.11: fixed Pillow and filelock releases no
-longer support 3.10. The dependency-free base and PDF extra retain Python 3.10
-support and have separate installed-package CI checks on all three platforms.
-Desktop, tray, OCR, and voice extras require Python 3.11 or newer; installing
-them on 3.10 fails dependency resolution instead of selecting vulnerable releases.
+longer support 3.10. The dependency-free base, Codex setup, and PDF extra retain
+Python 3.10 support and have separate installed-package CI checks on all three
+platforms. On 3.10 the `desktop` extra leaves Pillow out. Tray, OCR, and voice extras
+require Python 3.11 or newer; installing them on 3.10 fails dependency resolution
+instead of selecting vulnerable releases.
 
 ## Setup and local checks
 

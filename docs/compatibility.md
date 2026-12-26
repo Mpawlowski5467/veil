@@ -9,9 +9,9 @@ platforms must pass before 1.0**, including native Windows. “CI passed” mean
 scripted checks on a hosted runner; it does not mean a new user completed a
 real client journey. See [beta gates](release-checklist.md).
 
-The current candidate retains Python 3.10 for the dependency-free base and PDF
-extra. Desktop, tray, OCR, and voice extras require Python 3.11 or newer because
-patched dependencies no longer support 3.10. The full-feature development lock
+The current candidate retains Python 3.10 for the dependency-free base, Codex
+setup, and PDF extra. The desktop window and the tray, OCR, and voice extras require
+Python 3.11 or newer because patched dependencies no longer support 3.10. The full-feature development lock
 covers Python 3.11–3.14. Updated CI definitions use 3.11/3.14 for native optional
 workflows and separate 3.10 base/PDF suites on all three platforms; historical
 run versions below remain historical evidence, not results for the new lock.

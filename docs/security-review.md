@@ -152,10 +152,10 @@ vulnerabilities** in the database used that day. Public package metadata also
 reported no yanked pinned versions. These are database observations, not a
 claim that all dependencies are free of vulnerabilities.
 
-Pillow and filelock fixes require Python 3.11. Desktop/OCR/tray/voice extras now
-fail dependency resolution on Python 3.10 instead of installing the vulnerable
-versions. Dependency-free core, PDF, and names installations remain available
-on Python 3.10. The all-extras lock targets 3.11–3.14 because onnxruntime has no
+Pillow and filelock fixes require Python 3.11. OCR/tray/voice extras now fail
+dependency resolution on Python 3.10 instead of installing the vulnerable
+versions, and the desktop extra leaves Pillow out there. Dependency-free core,
+Codex setup, PDF, and names installations remain available on Python 3.10. The all-extras lock targets 3.11–3.14 because onnxruntime has no
 3.15 wheels. Direct extra requirements carry the security minimums into wheel
 installs as well as the development lock.
 

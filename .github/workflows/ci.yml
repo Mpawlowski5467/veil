@@ -43,9 +43,9 @@ jobs:
         with:
           python-version: "3.10"
       # The full-feature lock starts at 3.11 because fixed Pillow/filelock
-      # versions require it. Keep the dependency-free base and PDF supported.
+      # versions require it. Keep the base, Codex setup, and PDF supported.
       - run: uv venv --python 3.10
-      - run: uv pip install -e ".[pdf]" pytest tomlkit
+      - run: uv pip install -e ".[desktop,pdf]" pytest
       - run: uv pip check
       - run: .venv/bin/python -m pytest
         if: runner.os != 'Windows'

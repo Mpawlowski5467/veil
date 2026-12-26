@@ -29,7 +29,9 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-desktop = ["tomlkit>=0.13.3,<1", "Pillow>=13,<14"]
+# Codex setup uses this extra on Python 3.10 too. Fixed Pillow releases need 3.11,
+# and the window works without Pillow.
+desktop = ["tomlkit>=0.13.3,<1", "Pillow>=13,<14; python_version >= '3.11'"]
 pdf = ["pypdf>=6.21.4,<7"]
 ocr = [
     "pypdf>=6.21.4,<7",
