@@ -851,8 +851,17 @@ def _basic_auth(value: str) -> bool:
         return False
 
 
-def detect(text: str) -> list[Span]:
-    """Find supported prefixed keys, tokens, assignments, URLs, and PEM blocks."""
+def detect(
+    text: str, view: str | None = None, percent_view: str | None = None
+) -> list[Span]:
+    """Find supported prefixed keys, tokens, assignments, URLs, and PEM blocks.
+
+    ``view`` and ``percent_view`` are ``text`` with escaped separators blanked
+    (see `separated`). They show where a key or an unquoted value starts and
+    ends; quoted values, which may contain such escapes, are read from ``text``.
+    """
+    view = text if view is None else view
+    percent_view = view if percent_view is None else percent_view
     found = list(_private_keys(text))
     query_spans, query_starts = _url_parameters(text)
     found.extend(query_spans)
@@ -871,13 +880,13 @@ def detect(text: str) -> list[Span]:
     found.extend(_json_fields(text))
     found.extend(_encoded_credential_values(text))
     found.extend(_hash_rocket_values(text))
-    for match in _PREFIXED.finditer(text):
+    for match in _PREFIXED.finditer(percent_view):
         kind = "API_KEY" if match["api"] is not None else "TOKEN"
         found.append(_span(text, match.start(), match.end(), kind))
-    for match in _JWT.finditer(text):
+    for match in _JWT.finditer(view):
         if _jwt_header(match[0]):
             found.append(_span(text, match.start(), match.end(), "TOKEN"))
-    for match in _AUTH.finditer(text):
+    for match in _AUTH.finditer(view):
         if match["scheme"].lower() == "bearer" or _basic_auth(match["value"]):
             found.append(_span(text, match.start("value"), match.end("value"), "TOKEN"))
     for match in _URL.finditer(text):
@@ -895,6 +904,12 @@ def detect(text: str) -> list[Span]:
         value = _assigned_value(text, assignment)
         if value is not None:
             start, end, quoted = value
+            if not quoted and view[start:end] != text[start:end]:
+                # An escaped line break ends an unquoted value, as a real one
+                # does: password: ...\\nuser: ... in a JSON file.
+                seen = _assigned_value(view, assignment)
+                if seen is not None and seen[0] == start and seen[1] < end:
+                    end = seen[1]
             cursor = max(cursor, end)
             if _literal(text[start:end]):
                 found.append(_span(text, start, end, assigned_type))

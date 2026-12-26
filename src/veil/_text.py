@@ -110,3 +110,44 @@ def find_token(text: str, value: str) -> Iterator[int]:
 def contains_token(text: str, value: str) -> bool:
     """Return whether ``value`` occurs in ``text`` as a whole token."""
     return next(find_token(text, value), None) is not None
+
+
+# Separators as source text and JSON files spell them. The letter or digit an
+# escape ends with is not part of the value after it: the "n" of "\\n555-..."
+# is a line break. Any number of backslashes counts, for JSON inside JSON; the
+# lookbehind reads each run of them once.
+_LINE_ESCAPE = r"(?<!\\)\\+(?:[nr]|u000[aAdD]|u202[89]|x0[aAdD])"
+_BLANK_ESCAPE = r"(?<!\\)\\+(?:t|u00[01][0-9A-Fa-f]|u00[aA]0|x[01][0-9A-Fa-f])"
+_COLOUR_CODE = r"(?:\x1b|(?<!\\)\\+(?:x1[bB]|u001[bB]|033|e))\[[0-9;?]*[A-Za-z]"
+_SEPARATOR_RE = re.compile(rf"(?P<line>{_LINE_ESCAPE})|{_COLOUR_CODE}|{_BLANK_ESCAPE}")
+# Percent escapes of anything but letters, digits, "-", ".", and "_".
+_PERCENT_RE = re.compile(
+    r"%(?:[01][0-9A-Fa-f]|2[0-9A-CFa-cf]|3[A-Fa-f]|40|5[B-Eb-e]|60|7[B-Fb-f])"
+)
+
+
+def separated(text: str, *, percent: bool = False) -> str:
+    r"""Return ``text`` with escaped separators blanked, every offset kept.
+
+    Detectors look at this copy to see where a value starts and ends, then
+    take the value itself from the original text.
+
+    Args:
+        text: Any text; most holds no escapes and is returned as it is.
+        percent: Also blank percent escapes such as ``%20``. Not for email
+            addresses, whose local part may contain ``%``.
+
+    Example:
+        >>> separated(r"Call\n555-123-4567")
+        'Call\n\n555-123-4567'
+    """
+    if "\\" in text or "\x1b" in text:
+        text = _SEPARATOR_RE.sub(_blank_separator, text)
+    if percent and "%" in text:
+        text = _PERCENT_RE.sub("\t\t\t", text)
+    return text
+
+
+def _blank_separator(match: re.Match[str]) -> str:
+    # A line break ends a clause; a tab is no digit-group separator.
+    return ("\n" if match["line"] else "\t") * len(match[0])
