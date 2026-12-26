@@ -47,6 +47,11 @@ def command(target: Target, *arguments: str) -> list[str]:
     return [sys.executable, "-I", "-c", code, *arguments]
 
 
+def valid_text(text: str) -> str:
+    """Replace half characters, which a window or UTF-8 output cannot show."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
+
+
 def main() -> int:
     """Dispatch the app or a fixed worker, without exposing Python's eval flags."""
     arguments = sys.argv[1:]

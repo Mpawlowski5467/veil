@@ -139,6 +139,31 @@ def test_error_stops_loader_and_survives_quiet_status_refresh(window):
     assert not window.controller.directory.exists()
 
 
+def test_result_that_cannot_be_shown_does_not_block_later_actions(window):
+    window._receive()
+
+    def fail(_):
+        raise ValueError("private value")
+
+    window.submit(lambda: "result", "First action", fail)
+    pump(window, lambda: not window.pending and "could not" in window.notice.get())
+    assert "private" not in window.notice.get()
+    window.submit(lambda: "Second action completed", "Second action")
+    pump(window, lambda: window.notice.get() == "Second action completed")
+    assert not window.pending
+
+
+def test_closing_while_a_result_is_shown_leaves_no_callbacks(window):
+    errors = []
+    window.root.report_callback_exception = lambda *args: errors.append(args)
+    window.submit(lambda: "result", "Action", lambda _: window.close())
+    deadline = time.monotonic() + 3
+    while not window.closed and time.monotonic() < deadline:
+        window._receive()
+    assert window.closed
+    assert errors == []
+
+
 def test_provider_selection_is_explicit_and_survives_status_refresh(
     window, monkeypatch
 ):

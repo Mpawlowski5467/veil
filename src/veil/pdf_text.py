@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .gateway.config import SettingsError
-from .runtime import command
+from .runtime import command, valid_text
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 100
@@ -114,7 +114,7 @@ def extract_pdf(path: Path) -> PDFText:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise SettingsError(_ERRORS["invalid"]) from None
-    return PDFText(text, pages, empty)
+    return PDFText(valid_text(text), pages, empty)
 
 
 def _extract(source: bytes) -> dict[str, str | int]:

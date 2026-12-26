@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command
+from .runtime import command, valid_text
 from .voice_model import model_ready, require_voice, validate_model
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -131,7 +131,7 @@ def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise SettingsError(_ERRORS["engine"]) from None
-    return VoiceText(text, float(seconds))
+    return VoiceText(valid_text(text), float(seconds))
 
 
 def _decode(source: bytes) -> Any:

@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from veil import cli, runtime, startup
+from veil import cli, ocr, pdf_text, runtime, startup, voice
 from veil.gateway.config import SettingsError
 
 
@@ -25,6 +25,42 @@ def test_python_worker_is_isolated_from_cwd_and_pythonpath(tmp_path):
     )
     assert result.returncode == 0, result.stderr
     assert "Mask personal data" in result.stdout
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Zoë 👋🏽 at 東京\r\n\x00", "Zoë 👋🏽 at 東京\r\n\x00"),
+        ("joined \ud83d\ude00 pair", "joined 😀 pair"),
+        ("half \ud83d emoji \ude00", "half \ufffd emoji \ufffd"),
+    ],
+)
+def test_valid_text_replaces_only_half_characters(text, expected):
+    assert runtime.valid_text(text) == expected
+    assert runtime.valid_text(text).encode()
+
+
+@pytest.mark.parametrize("name", ["pdf", "ocr", "voice"])
+def test_imported_text_can_always_be_shown_and_written(tmp_path, monkeypatch, name):
+    payload = {"text": "a\ud83db", "pages": 1, "empty_pages": 0, "seconds": 1}
+    monkeypatch.setattr(
+        subprocess,
+        "run",
+        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload)),
+    )
+    path = tmp_path / "document"
+    path.write_bytes(b"%PDF-1.7 fictional")
+    if name == "voice":
+        monkeypatch.setattr(voice, "require_voice", lambda: None)
+        monkeypatch.setattr(voice, "model_ready", lambda _: True)
+        document = voice.transcribe_file(path, tmp_path)
+    else:
+        module = {"pdf": pdf_text, "ocr": ocr}[name]
+        monkeypatch.setattr(module.importlib.util, "find_spec", lambda _: object())
+        monkeypatch.setattr(ocr.shutil, "which", lambda _: "/local/tesseract")
+        extract = {"pdf": pdf_text.extract_pdf, "ocr": ocr.extract_ocr}[name]
+        document = extract(path)
+    assert document.text == "a\ufffdb"
 
 
 @pytest.fixture

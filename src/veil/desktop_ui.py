@@ -1459,8 +1459,15 @@ class DesktopWindow:
         except queue.Empty:
             pass
         else:
-            self._complete(done, value, error, foreground)
-        self.receiver = self.root.after(40, self._receive)
+            try:
+                self._complete(done, value, error, foreground)
+            except Exception:
+                # One result that cannot be shown must not block later ones.
+                self.notice_label.configure(foreground=_ERROR)
+                self.notice.set("The result could not be shown. Try again.")
+        finally:
+            if not self.closed:
+                self.receiver = self.root.after(40, self._receive)
 
     def _complete(
         self,

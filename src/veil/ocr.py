@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command
+from .runtime import command, valid_text
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
@@ -122,7 +122,7 @@ def extract_ocr(path: Path) -> OCRText:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise SettingsError(_ERRORS["invalid"]) from None
-    return OCRText(text, pages, empty)
+    return OCRText(valid_text(text), pages, empty)
 
 
 def _recognize(image: Any, deadline: float) -> str:
