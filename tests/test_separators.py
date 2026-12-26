@@ -1,7 +1,9 @@
 """Values next to separators that are spelled as escapes, as in a JSON file."""
 
 import json
+import re
 import time
+from pathlib import Path
 
 import pytest
 
@@ -90,6 +92,112 @@ def test_a_typed_default_ends_at_an_escaped_line_break():
 def test_a_quoted_password_with_an_escaped_line_break_stays_whole():
     source = json.dumps({"password": "orchard\nmeadow 72"})
     assert Shield().mask(source).text == '{"password": "[PASSWORD_1]"}'
+
+
+LINES = {
+    "token": "token: orchardmeadow72",
+    "secret": "secret=orchardmeadow72",
+    "pwd": "export pwd=orchardmeadow72",
+    "pass": "pass: orchardmeadow72",
+    "header": "X-Api-Key: orchardmeadow72",
+    "cookie": "Cookie: theme=dark; session=orchardmeadow72; a=b",
+    "set-cookie": "Set-Cookie: session=orchardmeadow72; Path=/",
+    "flag": "mysql --password orchardmeadow72 --host db.example.com",
+    "query": "https://example.com/?token=orchardmeadow72&page=1",
+    "url": "https://ada:orchardmeadow72@example.com/",
+    "ruby": ":password => 'orchardmeadow72'",
+    "yaml block": "password: |\n  orchardmeadow72\nuser: ada",
+    "yaml quoted": "password:\n  'orchardmeadow72'\nuser: ada",
+    "form": "Content-Type: application/x-www-form-urlencoded\n\n"
+    "user=ada&password=orchardmeadow72",
+    "prose": "The password is orchardmeadow72.",
+}
+
+
+@pytest.mark.parametrize("line", LINES.values(), ids=LINES)
+@pytest.mark.parametrize("newline", ["\n", "\r\n"])
+@pytest.mark.parametrize("depth", [0, 1, 2])
+def test_a_credential_line_inside_a_json_string(line, newline, depth):
+    source = f"first\n{line}\nlast line".replace("\n", newline)
+    plain = Shield().mask(source)
+    for _ in range(depth):
+        source = json.dumps({"log": source})
+    masked = Shield().mask(source)
+    assert "orchardmeadow72" not in masked.text
+    assert [e.value for e in masked.entities] == [e.value for e in plain.entities]
+
+
+@pytest.mark.parametrize("surface", ["corpus", "leak_corpus", "challenge_corpus"])
+def test_benchmark_text_is_as_safe_inside_a_json_string(surface):
+    path = Path(__file__).parent.parent / "benchmarks" / f"{surface}.json"
+    for text in _strings(json.loads(path.read_text(encoding="utf-8"))):
+        plain = re.sub(r"\[\[[A-Z0-9_]+\|(.+?)\]\]", r"\1", text, flags=re.DOTALL)
+        hidden = {entity.value for entity in Shield().mask(plain).entities}
+        whole = json.dumps({"log": f"first\n{plain}"}, ensure_ascii=False)
+        for source in (whole, whole[:-2]):  # tools cut long output short
+            shield = Shield()
+            masked = shield.mask(source)
+            assert shield.restore(masked.text).text == source
+            for value in hidden:
+                spelled = json.dumps(value, ensure_ascii=False)[1:-1]
+                assert any(spelled in e.value for e in masked.entities), source
+
+
+def _strings(value):
+    if isinstance(value, str):
+        yield value
+    elif isinstance(value, (list, dict)):
+        for item in value.values() if isinstance(value, dict) else value:
+            yield from _strings(item)
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        'DB_PASSWORD="orchard meadow 72"',
+        "password = 'orchard meadow 72'",
+        'const token = "orchard meadow 72";',
+        "'password' => \"orchard meadow 72\"",
+        'mysql --password "orchard meadow 72" -h db.example.com',
+        'password:\n  "orchard meadow 72"',
+        'The password is "orchard meadow 72".',
+        '{\n  "password":\n    "orchard meadow 72"\n}',
+        'password = """orchard meadow 72"""',
+    ],
+)
+@pytest.mark.parametrize("depth", [1, 2, 3])
+def test_a_quoted_password_in_a_json_string_keeps_the_json_valid(line, depth):
+    source = f"first\n{line}"
+    for _ in range(depth):
+        source = json.dumps({"log": source})
+    decoded = Shield().mask(source).text
+    for _ in range(depth):
+        decoded = json.loads(decoded)["log"]
+    masked = line.replace("orchard meadow 72", decoded[decoded.index("[") :][:10])
+    assert decoded in {f"first\n{masked}", f"first\n{Shield().mask(line).text}"}
+    assert "orchard" not in decoded
+
+
+def test_a_string_without_json_escapes_is_left_alone():
+    source = r'path = "C:\data\temp" and re.compile("\d+\.\w") and "\ud83d alone"'
+    assert Shield().mask(source).text == source
+
+
+@pytest.mark.parametrize(
+    "unit", [r"\"", '"a\\', r"password=a\nb ", r"x=\"y\" ", r"\n", '"', "'x\\n"]
+)
+def test_dense_escapes_take_linear_time(unit):
+    detector = RegexDetector()
+
+    def seconds(size):
+        text = '"' + unit * (size // len(unit))
+        start = time.perf_counter()
+        detector.detect(text)
+        return time.perf_counter() - start
+
+    assert min(seconds(40_000), seconds(40_000)) < 5 * min(
+        seconds(20_000), seconds(20_000)
+    )
 
 
 def test_custom_patterns_see_the_text_as_it_is():
