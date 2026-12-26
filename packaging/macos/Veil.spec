@@ -38,13 +38,17 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 identity = os.environ.get("VEIL_CODESIGN_IDENTITY") or None
+# A Developer ID build turns on the hardened runtime, which blocks the microphone
+# unless the app is signed with this entitlement.
+entitlements = str(root / "entitlements.plist")
 gui = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="Veil", console=False,
     target_arch="arm64", codesign_identity=identity, argv_emulation=False,
+    entitlements_file=entitlements,
 )
 helper = EXE(
     pyz, a.scripts, [], exclude_binaries=True, name="veil-runtime", console=True,
-    target_arch="arm64", codesign_identity=identity,
+    target_arch="arm64", codesign_identity=identity, entitlements_file=entitlements,
 )
 app = BUNDLE(
     gui, helper, a.binaries, a.datas, name="Veil.app",
