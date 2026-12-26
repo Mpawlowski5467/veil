@@ -7,9 +7,8 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 tomlkit = pytest.importorskip("tomlkit")
-PROJECT = tomlkit.parse((ROOT / "pyproject.toml").read_text(encoding="utf-8"))[
-    "project"
-]
+SETTINGS = tomlkit.parse((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+PROJECT = SETTINGS["project"]
 
 
 def test_hints_name_the_package_and_a_real_extra():
@@ -37,3 +36,25 @@ def test_docs_do_not_suggest_a_registry_install():
         )
     ]
     assert wrong == []
+
+
+def test_package_page_links_reach_the_released_files():
+    """The build applies the same substitutions to the page shown on PyPI."""
+    page = (ROOT / "README.md").read_text(encoding="utf-8")
+    hooks = SETTINGS["tool"]["hatch"]["metadata"]["hooks"]
+    for rule in hooks["fancy-pypi-readme"]["substitutions"]:
+        replacement = rule["replacement"].replace("$HFPR_VERSION", "9.9")
+        page = re.sub(rule["pattern"], replacement, page)
+    images = re.findall(r'(?:!\[[^\]]*\]\(|src=")([^)"]+)', page)
+    links = re.findall(r'(?<!!)\[[^\]]*\]\(([^)"]+)|href="([^"]+)', page)
+    targets = images + [first or second for first, second in links]
+    assert images
+    assert all(target.startswith(("https://", "#")) for target in targets)
+    files = [
+        target.split("/v9.9/")[1].split("#")[0]
+        for target in targets
+        if "/v9.9/" in target
+    ]
+    assert len(files) > 40
+    assert [name for name in files if not (ROOT / name).exists()] == []
+    assert not any("github.com" in image and "/blob/" in image for image in images)

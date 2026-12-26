@@ -1,12 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
 name = "veil-mask"
-dynamic = ["version"]
+dynamic = ["version", "readme"]
 description = "Reversible PII masking for LLM calls: mask before the prompt, restore after the reply."
-readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -49,6 +48,12 @@ voice = [
     "av>=19.0.2,<20; python_version >= '3.12'",
 ]
 
+[project.urls]
+Homepage = "https://github.com/Mpawlowski5467/veil"
+Documentation = "https://github.com/Mpawlowski5467/veil/tree/main/docs"
+Changelog = "https://github.com/Mpawlowski5467/veil/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Mpawlowski5467/veil/issues"
+
 [project.scripts]
 veil = "veil.cli:main"
 
@@ -72,6 +77,20 @@ packages = ["src/veil"]
 # List what ships. A working folder also holds private notes and tool data that
 # .gitignore does not name; packaging/check_archives.py checks the result.
 only-include = ["src/veil", "CHANGELOG.md", "LICENSE", "README.md", "pyproject.toml"]
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+# The package page has no repository around it, so relative links and images
+# must point at the files of the released version.
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(!\[[^\]]*\]\(|src=")(?!https?:)([^)"]+)'
+replacement = '\1https://raw.githubusercontent.com/Mpawlowski5467/veil/v$HFPR_VERSION/\2'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(\]\(|href=")(?!https?:|#)([^)"]+)'
+replacement = '\1https://github.com/Mpawlowski5467/veil/blob/v$HFPR_VERSION/\2'
 
 [tool.uv]
 # The all-extras development lock requires patched image/audio dependencies;
