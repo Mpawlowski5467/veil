@@ -1,5 +1,6 @@
 """Mac build provenance must identify the sources actually installed in the bundle."""
 
+import re
 import runpy
 import shutil
 import subprocess
@@ -100,3 +101,18 @@ def test_bundle_versions_preserve_exact_candidate_with_numeric_apple_fields(vers
 def test_bundle_versions_reject_ambiguous_release_or_build_numbers(version, build):
     with pytest.raises(ValueError, match="release triplet"):
         bundle_versions(version, build)
+
+
+def test_bundle_lists_every_module_that_is_loaded_by_name():
+    """The packager cannot see these imports, so a missing one fails at runtime."""
+    root = Path(__file__).resolve().parents[1]
+    spec = (root / "packaging/macos/Veil.spec").read_text(encoding="utf-8")
+    loaded = {
+        name
+        for path in (root / "src/veil").rglob("*.py")
+        for name in re.findall(
+            r'import_module\(\s*"([\w.]+)"', path.read_text(encoding="utf-8")
+        )
+    }
+    assert "PyObjCTools.AppHelper" in loaded
+    assert {name for name in loaded if f'"{name}"' not in spec} == set()
