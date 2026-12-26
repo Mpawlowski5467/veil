@@ -113,6 +113,7 @@ def test_valid_text_replaces_only_half_characters(text, expected):
 @pytest.mark.parametrize("name", ["pdf", "ocr", "voice"])
 def test_imported_text_can_always_be_shown_and_written(tmp_path, monkeypatch, name):
     payload = {"text": "a\ud83db", "pages": 1, "empty_pages": 0, "seconds": 1}
+    payload["damaged"] = False
     for module in (pdf_text, ocr, voice):
         monkeypatch.setattr(
             module,

@@ -79,6 +79,9 @@ def _resolve_sparse(ranked: list[Span]) -> list[Span]:
 #: several overlapping matches. Such a value is never normalized.
 MERGED_SOURCE = "merged"
 
+#: How the warning about placeholder-like input starts.
+PLACEHOLDER_LIKE = "Input already contains placeholder-like text"
+
 # A run of letters and digits: exactly the characters for which str.isalnum()
 # is true (the two agree on every code point).
 _ALNUM_RUN_RE = re.compile(r"[^\W_]+")
@@ -433,8 +436,7 @@ class Masker:
         for token in tokens:
             label = f"({len(token)} characters)" if self._redact else token
             warnings.append(
-                f"Input already contains placeholder-like text {label}; "
-                "restore() will treat it as a placeholder."
+                f"{PLACEHOLDER_LIKE} {label}; restore() will treat it as a placeholder."
             )
         return warnings
 

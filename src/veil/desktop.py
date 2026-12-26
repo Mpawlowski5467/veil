@@ -168,6 +168,10 @@ class DesktopController:
                     "Uncertain values need local review. Use veil mask --review "
                     "with a session before sharing this text."
                 )
+        from .text_cli import PLACEHOLDER_LIKE_HELP, only_placeholder_like
+
+        if only_placeholder_like(masked.warnings):
+            raise SettingsError(PLACEHOLDER_LIKE_HELP)
         restored = shield.restore(masked.text, tolerant=False)
         if masked.warnings or restored.warnings or restored.text != text:
             raise SettingsError(

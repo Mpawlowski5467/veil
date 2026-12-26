@@ -127,6 +127,13 @@ def test_registration_refuses_bad_input_without_writing(tmp_path, value):
     assert not controller.directory.exists()
 
 
+def test_preview_names_a_label_it_cannot_restore(tmp_path):
+    controller = DesktopController(tmp_path)
+    with pytest.raises(SettingsError, match="looks like a placeholder") as error:
+        controller.preview("See [ORCHARD_7] today")
+    assert "ORCHARD" not in str(error.value)
+
+
 def test_preview_is_bounded(tmp_path):
     with pytest.raises(SettingsError, match="32768"):
         DesktopController(tmp_path).preview("x" * 32769)
