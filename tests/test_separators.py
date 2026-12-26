@@ -76,6 +76,17 @@ def test_an_unquoted_password_ends_at_an_escaped_line_break():
     assert masked.text == source.replace("orchard72", "[PASSWORD_1]")
 
 
+@pytest.mark.parametrize("name", ["DB_PASSWORD=", "password: ", "password = "])
+@pytest.mark.parametrize("value", [r"ab\ncd72", r"Ab\tide!72", r"\nab72"])
+def test_an_unquoted_password_may_contain_a_backslash(name, value):
+    assert Shield().mask(name + value).text == name + "[PASSWORD_1]"
+
+
+def test_a_typed_default_ends_at_an_escaped_line_break():
+    source = json.dumps({"code": "password: str = None\nname = read()"})
+    assert Shield().mask(source).text == source
+
+
 def test_a_quoted_password_with_an_escaped_line_break_stays_whole():
     source = json.dumps({"password": "orchard\nmeadow 72"})
     assert Shield().mask(source).text == '{"password": "[PASSWORD_1]"}'

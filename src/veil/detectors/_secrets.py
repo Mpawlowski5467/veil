@@ -851,6 +851,12 @@ def _basic_auth(value: str) -> bool:
         return False
 
 
+def _in_string(text: str, start: int) -> bool:
+    """Whether a quote opens before ``start`` on its line."""
+    line = text.rfind("\n", 0, start) + 1
+    return any(text.rfind(quote, line, start) >= 0 for quote in "\"'`")
+
+
 def detect(
     text: str, view: str | None = None, percent_view: str | None = None
 ) -> list[Span]:
@@ -904,12 +910,18 @@ def detect(
         value = _assigned_value(text, assignment)
         if value is not None:
             start, end, quoted = value
-            if not quoted and view[start:end] != text[start:end]:
+            if (
+                not quoted
+                and view[start:end] != text[start:end]
+                and _in_string(text, start)
+            ):
                 # An escaped line break ends an unquoted value, as a real one
-                # does: password: ...\\nuser: ... in a JSON file.
-                seen = _assigned_value(view, assignment)
-                if seen is not None and seen[0] == start and seen[1] < end:
-                    end = seen[1]
+                # does: "password: ...\nuser: ..." in a JSON file. Outside a
+                # string, the backslash may be part of the password.
+                value = _assigned_value(view, assignment)
+                if value is None:
+                    continue
+                start, end, quoted = value
             cursor = max(cursor, end)
             if _literal(text[start:end]):
                 found.append(_span(text, start, end, assigned_type))
