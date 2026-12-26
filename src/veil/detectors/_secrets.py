@@ -16,6 +16,7 @@ from collections.abc import Callable, Iterable, Iterator
 
 from .._text import separated
 from ..types import Span
+from ._code import CodeReader
 from ._json_text import decoded_strings
 
 SECRET_TYPES = ("API_KEY", "TOKEN", "PASSWORD", "PRIVATE_KEY", "CREDENTIAL")
@@ -191,7 +192,7 @@ _QUOTED_CONTINUATION = re.compile(
 # credentials. Never add ordinary words that are also weak passwords (admin,
 # secret, postgres): those stay protected.
 _CODE_WORD_LIST = (
-    "None null nil NULL nullptr undefined true false ~ "
+    "None null nil NULL nullptr undefined true false True False ~ "
     "str string String Str int bytes bool boolean Boolean number Number "
     "any Any unknown object Object char byte float double long Integer Long "
     "rune u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 "
@@ -1001,6 +1002,7 @@ def detect(
     # Skip consumed quoted values: apparent assignments inside one password
     # must not cause repeated scans of its remaining tail.
     cursor = 0
+    code = CodeReader(view)
     while assignment := _ASSIGNMENT.search(view, cursor):
         if assignment[0] != text[assignment.start() : assignment.end()] and (
             not quotes.in_string(assignment.start())
@@ -1028,6 +1030,8 @@ def detect(
                 if value is None:
                     continue
                 start, end, quoted = value
+            if not quoted and code.is_code(assignment, start, end):
+                continue  # a statement may hold an assignment of its own
             cursor = max(cursor, end)
             if _literal(text[start:end]):
                 found.append(_span(text, start, end, assigned_type))
