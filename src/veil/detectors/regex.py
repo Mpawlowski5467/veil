@@ -323,13 +323,15 @@ def _ipv6_end(match: re.Match[str]) -> int | None:
 #
 # Groups may be separated by dashes or by any space used in print: the plain
 # space, the no-break spaces of HTML and French typography, and the ideographic
-# space of Japanese text. A candidate never starts after the "." or "," of a
-# decimal number, whose fractional digits can look like a card.
+# space of Japanese text. A candidate never starts after the "." of a decimal
+# number, whose fractional digits can look like a card. A "," may be a decimal
+# mark too, but far more often it separates the columns of a CSV file or the
+# items of a list ("7,4111111111111111"), so a card after one is masked.
 _GROUP_SPACES = _SPACES + "\N{IDEOGRAPHIC SPACE}"
 _CARD_SEPARATORS = _GROUP_SPACES + "-"
 _CARD_SEP = "[" + re.escape(_CARD_SEPARATORS) + "]"
 CARD_PATTERN = re.compile(
-    rf"(?<![A-Za-z0-9])(?<![0-9][.,])"
+    rf"(?<![A-Za-z0-9])(?<![0-9]\.)"
     rf"(?=(?P<card>[0-9](?:{_CARD_SEP}?[0-9]){{12,22}}))"
 )
 # Issuer prefixes of the major networks, with the lengths each one issues.
