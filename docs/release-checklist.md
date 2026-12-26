@@ -82,11 +82,37 @@ No participant testing has been claimed or performed by the automated suite.
 
 ### Candidate publication
 
-Build from the intended commit after its full CI succeeds. Publish the wheel,
-source distribution, beta pack ZIP, and SHA-256 checksums together as a GitHub
-prerelease. Run the pack's check using the installed wheel outside the checkout.
-The beta archive has an explicit file allowlist; never archive a working data
+1. Wait until the full CI succeeds on the intended commit.
+2. Push a tag that matches `__version__`, such as `v1.0.0rc1`. The
+   [release workflow](../.github/workflows/release.yml) builds the wheel, source
+   distribution, beta pack ZIP, and SHA-256 checksums, checks that the archives hold
+   only tracked files, tries the installed wheel, and attaches everything to a
+   **draft** GitHub release.
+3. Download the draft's files and run the pack's check using the installed wheel
+   outside the checkout.
+4. Write the release notes, then publish the draft by hand. The workflow refuses to
+   change a published release.
+
+Do not upload archives built by hand in a working folder. Older ones contain private
+files. The beta archive has an explicit file allowlist; never archive a working data
 directory, environment, generated feedback, or live-test recordings.
+
+### PyPI
+
+The package name is `veil-mask`. **Nothing is on PyPI yet, and nobody has reserved the
+name.** The [publish workflow](../.github/workflows/publish.yml) is skipped until a
+maintainer completes this setup once:
+
+1. On PyPI, add a *pending trusted publisher*: project `veil-mask`, this repository,
+   workflow `publish.yml`, environment `pypi`. This needs no password or token here.
+   It does not reserve the name; the first upload does.
+2. On GitHub, create the environment `pypi` and require your own approval for it.
+3. On GitHub, set the repository variable `PYPI_PUBLISHING` to `enabled`.
+
+Then, for each release, start **Publish to PyPI** with the tag of a published GitHub
+release. It uploads that release's files unchanged. PyPI never accepts the same version
+twice, so check the release first. After the first upload, change
+[the install guide](install.md), which says that Veil is not on PyPI.
 
 Changing the client version recorded in the compatibility matrix requires an
 actual observed check with that version. A selected live smoke suite does not
@@ -103,8 +129,8 @@ that every future client release works. Pre-1.0 changes remain possible.
 Follow [upgrade and rollback](upgrading.md). Prepare release notes, checksums,
 license/source distributions, an install command for each OS, and updated
 compatibility/detection results. Tag and publish only the exact verified commit;
-never rename a tag to silently replace an artifact. A registry publish workflow
-is not enabled by this preparation.
+never rename a tag to silently replace an artifact. The PyPI workflow is prepared
+but switched off.
 
 ## Required human gates before 1.0
 

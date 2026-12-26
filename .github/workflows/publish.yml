@@ -1,0 +1,41 @@
+name: Publish to PyPI
+
+# Runs only when a maintainer starts it. It uploads the files of a published GitHub
+# release unchanged. A version number can never be reused on PyPI.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published GitHub release to upload, such as v1.0.0
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  publish:
+    name: Upload a published release
+    # Skipped until the one-time setup in docs/release-checklist.md is done.
+    if: vars.PYPI_PUBLISHING == 'enabled'
+    runs-on: ubuntu-latest
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download the released files and check them
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft)" != false ]; then
+            echo "::error::Publish the GitHub release $TAG first."
+            exit 1
+          fi
+          mkdir release dist
+          gh release download "$TAG" --dir release
+          (cd release && sha256sum --check --strict SHA256SUMS)
+          version=${TAG#v}
+          cp "release/veil_mask-$version-py3-none-any.whl" "release/veil_mask-$version.tar.gz" dist/
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086  # v1.14.3

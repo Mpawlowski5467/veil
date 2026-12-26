@@ -67,3 +67,19 @@ def test_installed_images_stay_small():
     }
     assert set(sizes) == {"veil-app-icon.png", "veil-mark.png"}
     assert sum(sizes.values()) < 250_000
+
+
+def test_publishing_stays_manual():
+    """A push may prepare a draft, but only a person can make a release public."""
+    workflows = {
+        path.name: path.read_text(encoding="utf-8")
+        for path in (ROOT / ".github/workflows").glob("*.yml")
+    }
+    publish = workflows.pop("publish.yml")
+    triggers = publish.split("\non:\n")[1].split("\n\n")[0]
+    assert re.findall(r"^  (\w+):", triggers, re.MULTILINE) == ["workflow_dispatch"]
+    assert "if: vars.PYPI_PUBLISHING == 'enabled'" in publish
+    creates = re.findall(r"gh release create.*", "".join(workflows.values()))
+    assert creates
+    assert all("--draft" in line for line in creates)
+    assert not any("pypi" in text.lower() for text in workflows.values())
