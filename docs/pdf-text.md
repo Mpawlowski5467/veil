@@ -56,6 +56,8 @@ The PDF itself is not copied into the vault.
 - Encrypted PDFs are refused, including those with an empty password. Unlock a
   trusted document locally and choose an unencrypted copy. Passwords are never
   requested or put in command arguments.
+- A document with small errors is read when the parser can repair it, and the
+  import then says that some text may be missing. Compare it with the original.
 - A document with no extractable text is refused with an OCR explanation. Mixed
   documents report the number of pages with no text; those may be blank or
   scanned. A page with a little selectable text may still contain unread images.

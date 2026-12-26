@@ -612,7 +612,7 @@ class DesktopWindow:
 
         workspace = self._frame(self.root, color=_BG)
         workspace.pack(fill="both", expand=True)
-        footer = self._frame(workspace, color=_WHITE, padx=24, pady=10, height=70)
+        footer = self._frame(workspace, color=_WHITE, padx=24, pady=10, height=76)
         footer.pack(side="bottom", fill="x")
         footer.pack_propagate(False)
         self.notice = self.tk.StringVar(

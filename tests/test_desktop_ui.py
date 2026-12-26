@@ -732,6 +732,15 @@ def test_closing_the_window_stops_a_running_import(window, slow_import):
     assert slow_import[0].poll() is not None
 
 
+def test_footer_shows_both_lines_in_full(window):
+    show_window(window)
+    window.root.geometry("840x640")
+    window.notice.set("A long message about the gateway and its settings. " * 3)
+    window.root.update()
+    for label in window.message.winfo_children():
+        assert label.winfo_height() >= label.winfo_reqheight()
+
+
 def test_cancel_button_does_not_cover_a_long_message(window, slow_import):
     window.root.geometry("840x640")
     window.notice.set("A long message about the gateway and its settings. " * 3)
