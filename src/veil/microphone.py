@@ -53,7 +53,7 @@ class MicrophoneRecording:
                 raise
             raise SettingsError(
                 "Could not open the microphone. Check microphone permission, "
-                "the input device, and the optional 'veil[voice]' extra."
+                "the input device, and the optional 'veil-mask[voice]' extra."
             ) from None
 
     @property

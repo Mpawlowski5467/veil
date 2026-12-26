@@ -16,7 +16,8 @@ examples and explicit feature refusals.
 
 ## Codex CLI
 
-Install this checkout with `python -m pip install .`. With Codex installed and signed in using ChatGPT:
+Install this checkout with `python -m pip install .`, or see
+[other ways to install](install.md). With Codex installed and signed in using ChatGPT:
 
 ```bash
 veil codex

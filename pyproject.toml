@@ -3,7 +3,7 @@ requires = ["hatchling>=1.27"]
 build-backend = "hatchling.build"
 
 [project]
-name = "veil"
+name = "veil-mask"
 dynamic = ["version"]
 description = "Reversible PII masking for LLM calls: mask before the prompt, restore after the reply."
 readme = "README.md"
@@ -63,6 +63,10 @@ dev = [
 
 [tool.hatch.version]
 path = "src/veil/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+# The import name and the command stay `veil`; that name is taken on PyPI.
+packages = ["src/veil"]
 
 [tool.hatch.build.targets.sdist]
 # List what ships. A working folder also holds private notes and tool data that

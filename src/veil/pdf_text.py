@@ -79,7 +79,7 @@ def _source(path: Path) -> bytes:
 def extract_pdf(path: Path) -> PDFText:
     """Extract bounded text in a disposable worker; never log document contents."""
     if importlib.util.find_spec("pypdf") is None:
-        raise SettingsError("PDF import needs the optional 'veil[pdf]' extra.")
+        raise SettingsError("PDF import needs the optional 'veil-mask[pdf]' extra.")
     source = _source(path)
     try:
         result = subprocess.run(

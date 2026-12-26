@@ -36,7 +36,7 @@ class LocalNameDetector:
             spacy = importlib.import_module("spacy")
         except ImportError:
             raise ValueError(
-                "local name recognition needs the optional 'veil[names]' extra"
+                "local name recognition needs the optional 'veil-mask[names]' extra"
             ) from None
         try:
             self._nlp: Any = spacy.load(model)

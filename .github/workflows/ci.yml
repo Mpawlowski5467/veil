@@ -371,7 +371,7 @@ jobs:
         shell: pwsh
         run: |
           $basePython = uv run python -c 'import sys; print(sys._base_executable)'
-          $wheel = (Get-ChildItem dist/veil-*.whl).FullName
+          $wheel = (Get-ChildItem dist/veil_mask-*.whl).FullName
           $pack = (Get-ChildItem dist/veil-*-beta.zip).FullName
           ./benchmarks/windows_standard_user.ps1 -Python $basePython -Wheel $wheel -BetaPack $pack -Output windows-standard-user-report.json
       - uses: actions/upload-artifact@v4

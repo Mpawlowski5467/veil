@@ -144,7 +144,7 @@ def installation(runtime: Path) -> str:
     import veil
 
     require(Path(veil.__file__).resolve().is_relative_to(runtime.resolve()))
-    version = importlib.metadata.version("veil")
+    version = importlib.metadata.version("veil-mask")
     require(version == veil.__version__)
     require(
         re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", version)

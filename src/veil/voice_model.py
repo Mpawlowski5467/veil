@@ -37,7 +37,7 @@ def require_voice() -> None:
     """Keep the base package independent of audio and model runtimes."""
     if any(importlib.util.find_spec(name) is None for name in ("faster_whisper", "av")):
         raise SettingsError(
-            "Local voice support needs the optional 'veil[voice]' extra."
+            "Local voice support needs the optional 'veil-mask[voice]' extra."
         )
 
 

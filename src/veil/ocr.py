@@ -87,7 +87,7 @@ def extract_ocr(path: Path) -> OCRText:
     if sys.platform == "darwin":
         required.append("Vision")
     if any(importlib.util.find_spec(name) is None for name in required):
-        raise SettingsError("Local OCR needs the optional 'veil[ocr]' extra.")
+        raise SettingsError("Local OCR needs the optional 'veil-mask[ocr]' extra.")
     if sys.platform != "darwin" and shutil.which("tesseract") is None:
         raise SettingsError(_ERRORS["tesseract"])
     source = _source(path)

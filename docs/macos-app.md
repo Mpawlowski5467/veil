@@ -68,7 +68,7 @@ uv export --frozen --no-dev --extra tray --extra names --extra pdf --extra ocr -
   --output-file /tmp/veil-macos-runtime-requirements.txt
 uv pip sync --python /tmp/veil-macos-build-env/bin/python /tmp/veil-macos-runtime-requirements.txt
 uv pip install --python /tmp/veil-macos-build-env/bin/python -r packaging/macos/requirements-build.txt
-uv pip install --python /tmp/veil-macos-build-env/bin/python --no-deps dist/veil-1.0.0rc1-py3-none-any.whl
+uv pip install --python /tmp/veil-macos-build-env/bin/python --no-deps dist/veil_mask-1.0.0rc1-py3-none-any.whl
 /tmp/veil-macos-build-env/bin/python packaging/macos/build.py
 /tmp/veil-macos-build-env/bin/python packaging/macos/smoke.py dist/macos/Veil.app \
   --report dist/macos/clean-install-report.json

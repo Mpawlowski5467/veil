@@ -46,8 +46,7 @@ def parse_toml(text: str) -> Any:
         import tomlkit
     except ImportError:
         raise SettingsError(
-            "install the desktop extra: python -m pip install '.[desktop]' "
-            "from the Veil checkout"
+            "Codex setup needs the optional 'veil-mask[desktop]' extra"
         ) from None
     try:
         return tomlkit.parse(text)

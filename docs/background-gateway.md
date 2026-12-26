@@ -9,7 +9,8 @@ login or restart itself after a crash. The unreleased checkout adds opt-in
 
 ## Start from Codex setup
 
-From the checkout, install the desktop extra and configure Codex once:
+From the checkout, install the desktop extra and configure Codex once
+(or see [other ways to install](install.md)):
 
 ```bash
 python -m pip install '.[desktop]'

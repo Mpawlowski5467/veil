@@ -2532,7 +2532,7 @@ wheels = [
 ]
 
 [[package]]
-name = "veil"
+name = "veil-mask"
 source = { editable = "." }
 
 [package.optional-dependencies]

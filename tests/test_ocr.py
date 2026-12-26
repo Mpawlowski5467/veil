@@ -240,7 +240,7 @@ def test_timeout_is_private_and_does_not_create_session(tmp_path, monkeypatch, c
 
 def test_dependency_errors_are_actionable(tmp_path, monkeypatch):
     monkeypatch.setattr(ocr.importlib.util, "find_spec", lambda _: None)
-    with pytest.raises(SettingsError, match=r"veil\[ocr\]"):
+    with pytest.raises(SettingsError, match=r"veil-mask\[ocr\]"):
         ocr.extract_ocr(tmp_path / "absent")
     fake_dependencies(monkeypatch)
     monkeypatch.setattr(ocr.sys, "platform", "linux")

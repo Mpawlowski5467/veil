@@ -223,7 +223,7 @@ def run_tray(data_dir: Path | None = None, config: Path | None = None) -> int:
         importlib.import_module("PIL.Image")
     except ImportError:
         raise SettingsError(
-            "menu-bar controls need the optional 'veil[tray]' extra"
+            "menu-bar controls need the optional 'veil-mask[tray]' extra"
         ) from None
     except Exception:
         raise SettingsError(

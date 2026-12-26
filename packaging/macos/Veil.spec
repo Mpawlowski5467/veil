@@ -14,7 +14,7 @@ if manifest["version"] != __version__:
 versions = manifest["bundle_versions"]
 datas = collect_data_files("veil")
 datas += collect_data_files("faster_whisper")
-for package in ("veil", "spacy", "faster-whisper", "pypdfium2", "sounddevice"):
+for package in ("veil-mask", "spacy", "faster-whisper", "pypdfium2", "sounddevice"):
     datas += copy_metadata(package, recursive=True)
 datas += [(str(generated / name), ".") for name in (
     "Veil.icns", "LICENSE.txt", "PYTHON-LICENSE.txt", "THIRD-PARTY-NOTICES.txt",
