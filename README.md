@@ -186,7 +186,8 @@ print(restored.text)
 
 Use one `Shield` per conversation. Send only the masked text to your provider
 and keep the originals and mappings local. The [Python guide](docs/python-guide.md)
-covers model wrappers, custom patterns, streaming, storage, and warning handling.
+covers model wrappers, async calls, message lists, JSON, custom patterns, streaming,
+storage, and warning handling.
 
 ## What Veil detects
 
