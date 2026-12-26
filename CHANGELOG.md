@@ -2,6 +2,31 @@
 
 ## Unreleased
 
+### Leaks, false masks, and long sessions
+
+- **Security:** mask values that follow an escaped line break or tab in the raw
+  text of a JSON file, at any depth of nesting. Phone numbers, SSNs, cards,
+  IBANs, and keys there were sent unmasked, and so were passwords in fields,
+  headers, cookies, command options, and escaped quotes on later lines of a
+  string. An email address there was stored with a stray `n` and restored wrong,
+  and `Shield.mask` missed registered names without a warning.
+- **Security:** mask values after terminal color codes and percent escapes such
+  as `%20`, and card numbers after a numeric CSV column (`7,4111…`).
+- **Security:** apply credential field names in request fields and block types
+  the Claude gateway has no rule for. The `authorization_token` of an entry in
+  `mcp_servers` still reaches the API, which signs in with it.
+- Leave program code after a credential name alone, such as
+  `if not password: return None` and `token = result`. Its words were stored as
+  secrets and replaced through the whole conversation. Uncertain values stay
+  masked. See [coding secrets](docs/coding-secrets.md#unreleased-program-code).
+- Keep long conversations fast: with 2,000 known values, checking the history
+  takes about 0.07 s a turn instead of 2.2 s.
+- OpenAI gateway: pass on the reason when a reply fails or reaches a limit after
+  output has started, accept `null` settings, and say how to recover when a
+  field is refused.
+- Match a registered name of one or two letters only as a whole word when
+  checking tool calls, so `Li` no longer blocks a search for "Library".
+
 ### Review fixes and native desktop refinement
 
 - Mask multiline JSON secrets and indented quoted YAML secrets, including

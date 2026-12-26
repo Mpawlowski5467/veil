@@ -167,6 +167,16 @@ cookie names remain unsupported: `tenant_access`, `feature_access`,
 `access` suffix would mask unrelated feature settings, so register a private
 value in such a cookie explicitly.
 
+### Unreleased: text inside JSON strings
+
+Tools often return a file or a log as one JSON string, where a line break is
+spelled `\n` and a quote `\"`. Fields, headers, cookies, command options, and
+YAML blocks are recognized on every line of such a string, and quoted values
+between escaped quotes, up to four levels deep and also when the output was cut
+short. Only the value's own spelling is replaced, so the JSON stays valid.
+Outside a string, a backslash in an unquoted value belongs to the value:
+`DB_PASSWORD=ab\ncd` is masked whole.
+
 Environment references such as `${API_KEY}`, `$API_KEY`, `%API_KEY%`, and common
 `os.environ`/`process.env` expressions are left as references. Identifiers such
 as `max_tokens`, `token_count`, `password_length`, and `api_key_file` are not
@@ -287,3 +297,23 @@ the result's `warnings`, and `wrap(strict=True)` raises `ShieldError` for it.
 Ordinary instructions such as “Store API keys in a password manager” stay readable.
 “The password is stored in the operating system keychain” is ambiguous and still
 requires review when review is enabled; it could be a literal passphrase.
+
+### Unreleased: program code
+
+An unquoted value also stays readable when the text shows that it is code:
+
+- a statement after a block that ends with the name (`if not password: return None`),
+  a `lambda` body, a typed parameter, or a branch of `x ? token : other`;
+- after `=`: an attribute of `self`, `this`, or `cls`, a choice such as
+  `left if ahead else right`, or a variable that the same program defines or
+  imports (`result = read()` … `token = result`);
+- `True`, `False`, and a numeric default of up to three digits
+  (`password: float = 0.5`);
+- a comment such as `# Second pass: collect the names`.
+
+Anything less certain stays masked: a value with a quote in it, digits where a
+variable is expected, and prose. A plain value in an INI or `.env` file is never
+read as a variable, even if another line uses the same word. Lines such as
+`password: The password to match` in documentation are still masked, because a
+passphrase looks the same. In a program, an unquoted password that is also the
+name of one of its variables is read as that variable: quote or register it.

@@ -18,7 +18,10 @@ Supported text in prompts, system instructions, file contents, and tool results
 is masked. Replies are restored locally, including tool arguments, so file edits
 can use real values. See [coverage and limits](../README.md#understand-the-boundaries).
 
-New text fields and block types are masked generically. Keys, types, numbers,
+New text fields and block types are masked generically, and a credential's field
+name, such as `password`, counts there as it does in tool inputs. One field is
+sent as it is: `authorization_token` of an entry in `mcp_servers`, which the API
+needs to sign in to that MCP server. Keys, types, numbers,
 unrecognized file-byte fields, and opaque values that cannot safely be masked
 are refused. Known image/PDF attachment contents pass through unmasked.
 
