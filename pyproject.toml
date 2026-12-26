@@ -64,6 +64,11 @@ dev = [
 [tool.hatch.version]
 path = "src/veil/__init__.py"
 
+[tool.hatch.build.targets.sdist]
+# List what ships. A working folder also holds private notes and tool data that
+# .gitignore does not name; packaging/check_archives.py checks the result.
+only-include = ["src/veil", "CHANGELOG.md", "LICENSE", "README.md", "pyproject.toml"]
+
 [tool.uv]
 # The all-extras development lock requires patched image/audio dependencies;
 # onnxruntime does not yet publish Python 3.15 wheels.
