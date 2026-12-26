@@ -58,3 +58,12 @@ def test_package_page_links_reach_the_released_files():
     assert len(files) > 40
     assert [name for name in files if not (ROOT / name).exists()] == []
     assert not any("github.com" in image and "/blob/" in image for image in images)
+
+
+def test_installed_images_stay_small():
+    """Large masters belong in docs and packaging, not in every install."""
+    sizes = {
+        path.name: path.stat().st_size for path in (ROOT / "src/veil/assets").iterdir()
+    }
+    assert set(sizes) == {"veil-app-icon.png", "veil-mark.png"}
+    assert sum(sizes.values()) < 250_000

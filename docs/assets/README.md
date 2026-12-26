@@ -13,7 +13,7 @@ the trailer renders, using fictional data; rendering stops if Veil's output no
 longer matches what a scene shows. Model replies are simulated, nothing is sent
 over the network, and a caption on every frame says so. The desktop window is a
 drawing of the masking preview page, not a screenshot. Icons are drawn shapes,
-and the ribbon comes from [`veil-mark.png`](../../src/veil/assets/veil-mark.png).
+and the ribbon comes from [`veil-mark.png`](veil-mark.png).
 
 From a source checkout with **ffmpeg** on PATH, run:
 

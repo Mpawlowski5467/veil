@@ -3,12 +3,14 @@
 The original project artwork remains in `veil-logo.png`. The desktop uses two
 derived PNG assets, created with the built-in image-generation tool:
 
-- [`veil-mark.png`](../../src/veil/assets/veil-mark.png): transparent charcoal
+- [`veil-mark.png`](veil-mark.png): transparent charcoal
   symbol for the sidebar and animated loader.
-- [`veil-app-icon.png`](../../src/veil/assets/veil-app-icon.png): white symbol on
+- [`veil-app-icon.png`](../../packaging/macos/veil-app-icon.png): white symbol on
   a rounded teal tile, with transparent outer corners, for the application icon.
 
-Both masters are 1254 × 1254 pixels. The UI renders the symbol separately from a
+Both masters are 1254 × 1254 pixels. To keep downloads small, the installed package
+has [smaller copies](../../src/veil/assets): a 256-pixel symbol and a 512-pixel icon,
+the largest size the app draws. The Mac app's icon file is built from the master. The UI renders the symbol separately from a
 native text wordmark so letters cannot be clipped by a raster crop. The native
 application icon receives 512, 256, 128, 64, and 32 pixel versions, rather than
 reusing the small UI image. Basic installations without Pillow use Tk subsampling.

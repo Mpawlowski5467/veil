@@ -31,7 +31,7 @@ def main() -> None:
     output = ROOT / "dist" / "macos"
     generated = ROOT / "build" / "macos-resources"
     generated.mkdir(parents=True, exist_ok=True)
-    with Image.open(ROOT / "src/veil/assets/veil-app-icon.png") as image:
+    with Image.open(Path(__file__).with_name("veil-app-icon.png")) as image:
         image.save(generated / "Veil.icns", format="ICNS")
     (generated / "LICENSE.txt").write_bytes((ROOT / "LICENSE").read_bytes())
     python_license = Path(sysconfig.get_path("stdlib")) / "LICENSE.txt"
