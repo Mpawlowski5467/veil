@@ -101,7 +101,9 @@ def test_edited_registration_is_preserved(registration):
     with pytest.raises(SettingsError, match="edited"):
         startup.run_startup("disable", data_dir=data)
     assert target.read_bytes() == b"user's later edit"
-    assert startup.startup_status(data)["state"] == "unknown"
+    status = startup.startup_status(data)
+    assert status["state"] == "unknown"
+    assert "was edited" in status["detail"]
 
 
 def test_symlink_registration_never_touches_target(registration, tmp_path):

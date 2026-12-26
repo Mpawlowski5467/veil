@@ -1,6 +1,7 @@
 """Desktop operations preserve the CLI's data and privacy boundaries."""
 
 import json
+import os
 
 import pytest
 
@@ -34,6 +35,39 @@ def test_snapshot_is_read_only_and_distinguishes_readiness(tmp_path):
     assert snapshot["startup"]["state"] in {"disabled", "unsupported"}
     assert snapshot["names"] is False
     assert not data.exists()
+
+
+def test_settings_mistake_does_not_hide_the_gateway(tmp_path, monkeypatch):
+    from veil import desktop
+
+    monkeypatch.setattr(
+        desktop.service, "service_status", lambda _: {"state": "running", "port": 8485}
+    )
+    (tmp_path / "config.json").write_text('{"entities": {"PERSON": ["Jan Nowak"],}}')
+    snapshot = DesktopController(tmp_path).snapshot()
+    assert snapshot["gateway"]["state"] == "running"
+    assert snapshot["names"] is None
+    assert snapshot["registrations"] is None
+    assert "not valid JSON" in snapshot["problem"]
+    assert "Jan Nowak" not in snapshot["problem"]
+    assert snapshot["restart"] is False
+
+
+def test_snapshot_reports_settings_saved_after_the_gateway_started(tmp_path):
+    data = tmp_path / "data"
+    controller = DesktopController(data)
+    controller.register("PERSON", "Jan Nowak")
+    assert controller.snapshot()["restart"] is False
+    state, config = data / "service.json", data / "config.json"
+    state.write_text("{}")
+    os.utime(config, (1_000, 1_000))
+    os.utime(state, (2_000, 2_000))
+    assert controller.snapshot()["restart"] is False
+    controller.register("PERSON", "Ada Quill")
+    assert controller.snapshot()["restart"] is True
+    os.utime(state)
+    os.utime(config, (2_000, 2_000))
+    assert controller.snapshot()["restart"] is False
 
 
 @pytest.mark.parametrize("mode", list(PROVIDER_MODES))

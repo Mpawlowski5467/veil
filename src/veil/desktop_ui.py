@@ -36,6 +36,7 @@ _LINE = "#dfe3e8"
 _TEAL = "#216e5b"
 _TINT = "#e4eeea"
 _ERROR = "#ae3c3c"
+_WARN = "#8a5a00"
 
 
 class DesktopWindow:
@@ -821,6 +822,9 @@ class DesktopWindow:
             lambda: self.show_page("Settings"),
             tracked=False,
         ).pack(side="right")
+        self.settings_problem = self._label(
+            settings, color=_ERROR, size=10, wraplength=650
+        )
         self.startup_summary = self._summary_row(settings, "Login startup", "Checking…")
         self.names_summary = self._summary_row(
             settings, "Name recognition", "Checking…"
@@ -1014,13 +1018,17 @@ class DesktopWindow:
             providers, "Apply & restart gateway", self._apply_provider
         )
         self.apply_provider.pack(anchor="w")
+        self.provider_blocked = self._label(
+            providers, color=_MUTED, size=10, wraplength=660
+        )
+        self.provider_blocked.pack(anchor="w", pady=(6, 0))
 
         startup = self._card(page, pady=12)
         self._label(startup, "Start when you sign in", size=14, bold=True).pack(
             anchor="w"
         )
         self.startup_label = self._label(
-            startup, "Checking startup…", color=_TEAL, size=10
+            startup, "Checking startup…", color=_TEAL, size=10, wraplength=660
         )
         self.startup_label.pack(anchor="w", pady=(6, 5))
         self._label(
@@ -1340,11 +1348,18 @@ class DesktopWindow:
             self.enable_startup.configure(state="disabled")
         if self.startup_state in {"disabled", "checking", "unknown", "unsupported"}:
             self.disable_startup.configure(state="disabled")
-        if (
-            self.gateway_state in {"unsupported", "unknown", "checking"}
-            or self.startup_state != "disabled"
-        ):
+        blocked = ""
+        if self.gateway_state == "unsupported":
+            blocked = "Not available on this platform."
+        elif self.gateway_state == "unknown":
+            blocked = "Not available until the gateway status can be read."
+        elif self.startup_state == "unknown":
+            blocked = "Not available until login startup can be checked. See below."
+        elif self.startup_state in {"enabled", "inactive"}:
+            blocked = "Not available while login startup is registered. See below."
+        if blocked or "checking" in {self.gateway_state, self.startup_state}:
             self.apply_provider.configure(state="disabled")
+        self.provider_blocked.configure(text=blocked)
         if self.snapshot is None or not self.snapshot["names"]:
             self.disable_names.configure(state="disabled")
 
@@ -1385,6 +1400,7 @@ class DesktopWindow:
             "unmanaged": "Gateway is offline",
             "stopped": "Gateway is stopped",
             "crashed": "Gateway needs a restart",
+            "failed": "Gateway could not start",
             "starting": "Starting gateway…",
             "stopping": "Stopping gateway…",
             "unresponsive": "Gateway is not responding",
@@ -1403,23 +1419,57 @@ class DesktopWindow:
                 "Active requests may be interrupted."
             ),
         }
-        tone = _TEAL if running else _MUTED
-        if state in {"unknown", "crashed", "unresponsive"}:
-            tone = _ERROR
-        self.gateway_title.configure(text=titles.get(state, "Gateway · " + state))
-        self.gateway_detail.configure(
-            text=details.get(state, "Checking the local gateway process.")
+        detail = gateway.get("detail") or details.get(
+            state, "Checking the local gateway process."
         )
+        if gateway.get("error") == "port_in_use":
+            detail = (
+                f"Another program is using port {gateway['port']}. Close it, or run "
+                "veil start --port NUMBER and connect your client to that port."
+            )
+        tone = _TEAL if running else _MUTED
+        if state in {"unknown", "crashed", "failed", "unresponsive"}:
+            tone = _ERROR
         readable = {"running": "Ready", "unmanaged": "Not started"}.get(
             state, state.title()
         )
+        side = "Gateway ready" if running else readable
+        if running and value.get("restart"):
+            tone = _WARN
+            readable = side = "Restart needed"
+            detail = (
+                "Your settings changed after the gateway started. Until you restart "
+                "it, newly added private details are not masked in your chats."
+            )
+        self.gateway_title.configure(text=titles.get(state, "Gateway · " + state))
+        self.gateway_detail.configure(text=detail)
         self.badge.configure(text="●  " + readable, foreground=tone)
-        self.side_status.configure(
-            text="●  " + ("Gateway ready" if running else readable), foreground=tone
+        self.side_status.configure(text="●  " + side, foreground=tone)
+        startup = value["startup"]
+        self.startup_state = startup["state"]
+        summary = self.startup_state.title()
+        label = "Login startup is " + self.startup_state
+        if self.startup_state == "enabled" and not startup.get("active", True):
+            self.startup_state = "inactive"
+            summary = "Not running"
+            label = "Registered but not running. Enable it again to retry."
+        elif startup.get("detail"):
+            label = "Login startup could not be checked: " + startup["detail"]
+        self.startup_summary.configure(text=summary)
+        self.startup_label.configure(
+            text=label,
+            foreground=_ERROR
+            if self.startup_state in {"inactive", "unknown"}
+            else _TEAL,
         )
-        self.startup_state = value["startup"]["state"]
-        self.startup_summary.configure(text=self.startup_state.title())
-        self.startup_label.configure(text="Login startup is " + self.startup_state)
+        problem = value.get("problem")
+        if problem:
+            self.settings_problem.configure(text="Settings problem: " + problem)
+            self.settings_problem.pack(
+                anchor="w", pady=(10, 0), before=self.startup_summary.master
+            )
+        else:
+            self.settings_problem.pack_forget()
         self.names_summary.configure(
             text="Unknown"
             if value["names"] is None
@@ -1502,6 +1552,7 @@ class DesktopWindow:
                         "startup": {"state": "unknown"},
                         "names": None,
                         "registrations": None,
+                        "problem": error,
                     }
                 )
         elif done:

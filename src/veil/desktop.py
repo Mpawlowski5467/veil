@@ -44,16 +44,38 @@ class DesktopController:
 
     def snapshot(self) -> dict[str, Any]:
         """Return lifecycle facts, never claim coverage for an active task."""
-        settings = load_settings(self.directory / "config.json")
         from .voice_model import model_ready
 
-        return {
+        value: dict[str, Any] = {
             "gateway": service.service_status(self.directory),
             "startup": startup_status(self.directory),
-            "names": settings.local_names_model is not None,
             "voice": model_ready(self.directory),
-            "registrations": sum(len(values) for values in settings.entities.values()),
+            "restart": False,
+            "names": None,
+            "registrations": None,
+            "problem": None,
         }
+        # A settings mistake must not hide a running gateway or its Stop button.
+        try:
+            settings = load_settings(self.directory / "config.json")
+        except SettingsError as error:
+            value["problem"] = str(error)
+        else:
+            value["names"] = settings.local_names_model is not None
+            value["registrations"] = sum(
+                len(values) for values in settings.entities.values()
+            )
+            value["restart"] = self._settings_changed()
+        return value
+
+    def _settings_changed(self) -> bool:
+        """Compare file times, because a gateway reads settings only as it starts."""
+        try:
+            saved = (self.directory / "config.json").stat().st_mtime_ns
+            started = (self.directory / "service.json").stat().st_mtime_ns
+        except OSError:
+            return False
+        return saved > started
 
     def gateway(self, operation: Literal["start", "stop", "restart"]) -> str:
         """Start, stop, or restart through the existing lifecycle locks."""

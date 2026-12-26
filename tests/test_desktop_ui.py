@@ -471,6 +471,85 @@ def ready_snapshot():
     }
 
 
+def state(widget):
+    return str(widget["state"])
+
+
+def test_failed_start_keeps_its_reason_visible(window):
+    snapshot = ready_snapshot()
+    snapshot["gateway"].update(state="failed", detail="The gateway could not start.")
+    window._update_snapshot(snapshot)
+    assert window.gateway_title["text"] == "Gateway could not start"
+    assert window.gateway_detail["text"] == "The gateway could not start."
+    assert str(window.badge["foreground"]) == "#ae3c3c"
+    assert state(window.start_button) == "normal"
+    snapshot = ready_snapshot()
+    snapshot["gateway"].update(state="failed", error="port_in_use", detail="In use.")
+    window._update_snapshot(snapshot)
+    assert "port 8485" in window.gateway_detail["text"]
+    assert "veil start --port" in window.gateway_detail["text"]
+
+
+def test_settings_problem_is_shown_and_leaves_gateway_controls(window):
+    show_window(window)
+    broken = {
+        **ready_snapshot(),
+        "names": None,
+        "registrations": None,
+        "problem": "config.json: not valid JSON",
+    }
+    window._update_snapshot(broken)
+    window.root.update()
+    assert window.settings_problem.winfo_ismapped()
+    assert "not valid JSON" in window.settings_problem["text"]
+    assert state(window.stop_button) == state(window.restart_button) == "normal"
+    assert state(window.disable_names) == "disabled"
+    window._update_snapshot(ready_snapshot())
+    window.root.update()
+    assert not window.settings_problem.winfo_ismapped()
+
+
+def test_running_gateway_with_older_settings_asks_for_a_restart(window):
+    window._update_snapshot({**ready_snapshot(), "restart": True})
+    assert "Restart needed" in window.badge["text"]
+    assert "Restart needed" in window.side_status["text"]
+    assert "not masked" in window.gateway_detail["text"]
+    assert state(window.restart_button) == "normal"
+    stopped = {**ready_snapshot(), "restart": True}
+    stopped["gateway"]["state"] = "stopped"
+    window._update_snapshot(stopped)
+    assert "Restart needed" not in window.badge["text"]
+    window._update_snapshot({**ready_snapshot(), "restart": False})
+    assert window.side_status["text"] == "●  Gateway ready"
+
+
+@pytest.mark.parametrize(
+    ("startup", "label", "enable", "disable", "blocked"),
+    [
+        ({"state": "disabled", "active": False}, "disabled", 1, 0, ""),
+        ({"state": "enabled", "active": True}, "enabled", 0, 1, "registered"),
+        ({"state": "enabled", "active": False}, "not running", 1, 1, "registered"),
+        (
+            {"state": "unknown", "active": False, "detail": "folder is shared"},
+            "folder is shared",
+            0,
+            0,
+            "can be checked",
+        ),
+    ],
+)
+def test_startup_state_explains_which_controls_are_available(
+    window, startup, label, enable, disable, blocked
+):
+    window._update_snapshot({**ready_snapshot(), "startup": startup})
+    assert label in window.startup_label["text"]
+    assert state(window.enable_startup) == ("normal" if enable else "disabled")
+    assert state(window.disable_startup) == ("normal" if disable else "disabled")
+    assert state(window.apply_provider) == ("disabled" if blocked else "normal")
+    assert blocked in window.provider_blocked["text"]
+    assert bool(blocked) == bool(window.provider_blocked["text"])
+
+
 def test_quiet_poll_never_locks_controls_or_drops_user_action(window):
     poll_started, release_poll = threading.Event(), threading.Event()
     action_started, release_action = threading.Event(), threading.Event()
