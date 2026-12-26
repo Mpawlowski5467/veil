@@ -115,7 +115,7 @@ def test_size_limit_is_checked_before_starting_parser(tmp_path, monkeypatch):
     with path.open("wb") as stream:
         stream.truncate(MAX_BYTES + 1)
     monkeypatch.setattr(
-        "veil.pdf_text.subprocess.run", lambda *a, **k: pytest.fail("parser started")
+        "veil.pdf_text.run_worker", lambda *a, **k: pytest.fail("parser started")
     )
     with pytest.raises(SettingsError, match="20 MiB"):
         extract_pdf(path)
@@ -128,7 +128,7 @@ def test_timeout_is_private_and_does_not_return_partial_text(make_pdf, monkeypat
         )
 
     path = make_pdf(["jane@example.com"])
-    monkeypatch.setattr("veil.pdf_text.subprocess.run", timeout)
+    monkeypatch.setattr("veil.pdf_text.run_worker", timeout)
     with pytest.raises(SettingsError, match="timed out") as error:
         extract_pdf(path)
     assert "private" not in str(error.value)

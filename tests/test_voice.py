@@ -203,16 +203,16 @@ def test_worker_receives_audio_only_in_stdin_and_offline_environment(
 ):
     fake_ready(monkeypatch)
 
-    def run(args, **kwargs):
+    def run(args, source, timeout, **kwargs):
         assert "private-audio" not in repr(args)
-        assert kwargs["input"] == b"private-audio"
+        assert source == b"private-audio"
         assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
         assert kwargs["env"]["TRANSFORMERS_OFFLINE"] == "1"
         return subprocess.CompletedProcess(
             args, 0, b'{"text":"Jane Example","seconds":1}'
         )
 
-    monkeypatch.setattr(voice.subprocess, "run", run)
+    monkeypatch.setattr(voice, "run_worker", run)
     assert voice.transcribe_audio(b"private-audio", tmp_path).text == "Jane Example"
     assert not list(tmp_path.iterdir())
 
@@ -232,8 +232,8 @@ def test_worker_receives_audio_only_in_stdin_and_offline_environment(
 def test_bad_worker_output_is_not_exposed(tmp_path, monkeypatch, payload):
     fake_ready(monkeypatch)
     monkeypatch.setattr(
-        voice.subprocess,
-        "run",
+        voice,
+        "run_worker",
         lambda *a, **k: subprocess.CompletedProcess([], 0, payload),
     )
     with pytest.raises(SettingsError, match="Local transcription failed") as error:
@@ -247,7 +247,7 @@ def test_timeout_and_source_errors_are_private(tmp_path, monkeypatch):
     def timeout(*a, **k):
         raise subprocess.TimeoutExpired("private.wav", 180, output=b"private text")
 
-    monkeypatch.setattr(voice.subprocess, "run", timeout)
+    monkeypatch.setattr(voice, "run_worker", timeout)
     with pytest.raises(SettingsError, match="timed out") as error:
         voice.transcribe_audio(b"audio", tmp_path)
     assert "private" not in str(error.value)

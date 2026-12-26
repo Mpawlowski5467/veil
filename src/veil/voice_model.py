@@ -5,11 +5,13 @@ from __future__ import annotations
 import hashlib
 import importlib.util
 import tempfile
+import threading
 import time
 import urllib.request
 from pathlib import Path
 
 from .gateway.config import SettingsError, prepare_data_dir
+from .runtime import CancelledError
 
 MODEL_REVISION = "0d3d19a32d3338f10357c0889762bd8d64bbdeba"
 MODEL_REPOSITORY = "Systran/faster-whisper-tiny.en"
@@ -84,7 +86,7 @@ def validate_model(data_dir: Path) -> Path:
     return folder
 
 
-def setup_model(data_dir: Path) -> str:
+def setup_model(data_dir: Path, cancelled: threading.Event | None = None) -> str:
     """Download only pinned public model assets, never audio or private text."""
     require_voice()
     if model_ready(data_dir):
@@ -114,7 +116,9 @@ def setup_model(data_dir: Path) -> str:
                     urllib.request.urlopen(url, timeout=30) as response,
                     path.open("wb") as output,
                 ):
-                    while block := response.read(1024 * 1024):
+                    while block := response.read(64 * 1024):
+                        if cancelled is not None and cancelled.is_set():
+                            raise CancelledError("Cancelled.")
                         count += len(block)
                         if count > size or time.monotonic() >= deadline:
                             raise ValueError
@@ -125,6 +129,8 @@ def setup_model(data_dir: Path) -> str:
             staging.rename(target)
     except KeyboardInterrupt:
         raise SettingsError("Voice model setup cancelled. No audio was sent.") from None
+    except CancelledError:
+        raise
     except Exception:
         raise SettingsError(
             "Could not install the voice model. Check your connection and disk space, "

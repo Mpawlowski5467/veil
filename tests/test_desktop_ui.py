@@ -8,6 +8,7 @@ import time
 
 import pytest
 
+from veil import pdf_text, runtime
 from veil.desktop import PROVIDER_MODES, DesktopController
 from veil.desktop_ui import DesktopWindow
 from veil.gateway.config import SettingsError
@@ -29,6 +30,7 @@ def window(tmp_path):
     if not app.closed:
         app.close()
     app.executor.shutdown(wait=True, cancel_futures=True)
+    app.control_executor.shutdown(wait=True, cancel_futures=True)
 
 
 def pump(window, until):
@@ -575,12 +577,12 @@ def test_quiet_poll_never_locks_controls_or_drops_user_action(window):
         assert str(window.provider_choice["state"]) == "readonly"
         assert window.notice.get() == "Previous action completed"
         assert window.animation is None
-        window.submit(action, "User action")
-        assert window.pending
+        window.submit(action, "User action", control=True)
+        assert window.controlling
         window._receive()
         release_poll.set()
         pump(window, lambda: not window.refreshing and action_started.is_set())
-        assert window.pending
+        assert window.controlling
         assert window.animation is not None
         assert str(window.stop_button["state"]) == "disabled"
         assert window.notice.get() == "User action"
@@ -589,6 +591,88 @@ def test_quiet_poll_never_locks_controls_or_drops_user_action(window):
     finally:
         release_poll.set()
         release_action.set()
+
+
+@pytest.fixture
+def slow_import(window, monkeypatch, tmp_path):
+    """Import a PDF with a real worker process that never answers."""
+    processes = []
+    original = runtime.subprocess.Popen
+
+    def start(*args, **kwargs):
+        processes.append(original(*args, **kwargs))
+        return processes[-1]
+
+    path = tmp_path / "fictional.pdf"
+    path.write_bytes(b"%PDF-1.7")
+    monkeypatch.setattr(runtime.subprocess, "Popen", start)
+    monkeypatch.setattr(pdf_text.importlib.util, "find_spec", lambda _: object())
+    monkeypatch.setattr(
+        pdf_text,
+        "command",
+        lambda _: [sys.executable, "-I", "-c", "import time; time.sleep(60)"],
+    )
+    monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: str(path))
+    monkeypatch.setattr(window.controller, "snapshot", ready_snapshot)
+    window._update_snapshot(ready_snapshot())
+    show_window(window)
+    window._receive()
+    window._import_pdf()
+    pump(window, lambda: bool(processes))
+    return processes
+
+
+def test_cancel_stops_an_import_and_keeps_existing_text(window, slow_import):
+    window.source.configure(state="normal")
+    window.source.insert("1.0", "my draft")
+    window.source.configure(state="disabled")
+    assert window.cancel_button.winfo_ismapped()
+    window.cancel_button.invoke()
+    assert state(window.cancel_button) == "disabled"
+    pump(window, lambda: not window.pending)
+    assert slow_import[0].poll() is not None
+    assert "Cancelled" in window.notice.get()
+    assert window.source.get("1.0", "end-1c") == "my draft"
+    window.root.update()
+    assert not window.cancel_button.winfo_ismapped()
+    # Cancelling one action must not cancel the next.
+    window.submit(lambda: "Next action completed", "Next action")
+    pump(window, lambda: window.notice.get() == "Next action completed")
+
+
+def test_gateway_can_be_stopped_while_an_import_runs(window, slow_import, monkeypatch):
+    calls = []
+    monkeypatch.setattr(
+        window.controller,
+        "gateway",
+        lambda operation: calls.append(operation) or "Gateway: stopped",
+    )
+    assert state(window.stop_button) == "normal"
+    assert {state(button) for button in window.buttons} == {"disabled"}
+    window.stop_button.invoke()
+    assert state(window.stop_button) == "disabled"
+    pump(window, lambda: not window.controlling)
+    assert calls == ["stop"]
+    assert window.pending
+    assert window.animation is not None
+    assert state(window.cancel_button) == "normal"
+    assert {state(button) for button in window.buttons} == {"disabled"}
+
+
+def test_closing_the_window_stops_a_running_import(window, slow_import):
+    window.close()
+    window.executor.shutdown(wait=True)
+    assert slow_import[0].poll() is not None
+
+
+def test_cancel_button_does_not_cover_a_long_message(window, slow_import):
+    window.root.geometry("840x640")
+    window.notice.set("A long message about the gateway and its settings. " * 3)
+    pump(window, lambda: window.layout_timer is None)
+    window.root.update()
+    message, button = window.notice_label, window.cancel_button
+    assert button.winfo_width() >= button.winfo_reqwidth()
+    assert message.winfo_rootx() + message.winfo_width() <= button.winfo_rootx()
 
 
 def test_unchanged_snapshot_does_not_redraw_or_reset_pending_selection(

@@ -12,13 +12,14 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command, valid_text
+from .runtime import command, run_worker, valid_text
 from .voice_model import model_ready, require_voice, validate_model
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -78,12 +79,16 @@ def _source(path: Path) -> bytes:
     return source
 
 
-def transcribe_file(path: Path, data_dir: Path) -> VoiceText:
+def transcribe_file(
+    path: Path, data_dir: Path, cancelled: threading.Event | None = None
+) -> VoiceText:
     """Read a local audio file without modifying or uploading it."""
-    return transcribe_audio(_source(path), data_dir)
+    return transcribe_audio(_source(path), data_dir, cancelled)
 
 
-def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
+def transcribe_audio(
+    source: bytes, data_dir: Path, cancelled: threading.Event | None = None
+) -> VoiceText:
     """Transcribe in a disposable process using an already installed model."""
     require_voice()
     if not model_ready(data_dir):
@@ -101,13 +106,12 @@ def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
         }
     )
     try:
-        result = subprocess.run(
+        result = run_worker(
             command("voice", str(data_dir.absolute())),
-            input=source,
-            capture_output=True,
-            timeout=TIMEOUT,
+            source,
+            TIMEOUT,
+            cancelled=cancelled,
             env=environment,
-            check=False,
         )
     except subprocess.TimeoutExpired:
         raise SettingsError(_ERRORS["timeout"]) from None

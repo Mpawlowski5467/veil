@@ -4,6 +4,8 @@ import json
 import os
 import subprocess
 import sys
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -27,6 +29,74 @@ def test_python_worker_is_isolated_from_cwd_and_pythonpath(tmp_path):
     assert "Mask personal data" in result.stdout
 
 
+def worker(code):
+    return [sys.executable, "-I", "-c", "import os, sys, time\n" + code]
+
+
+@pytest.fixture
+def started(monkeypatch):
+    """Record every process, so a test can prove that none was left running."""
+    processes = []
+
+    class Recorded(subprocess.Popen):
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            processes.append(self)
+
+    monkeypatch.setattr(subprocess, "Popen", Recorded)
+    return processes
+
+
+def test_worker_exchanges_large_data_with_its_own_environment():
+    source = os.urandom(1024) * 2048
+    result = runtime.run_worker(
+        worker(
+            "data = sys.stdin.buffer.read()\n"
+            "sys.stdout.buffer.write(data)\n"
+            "sys.stderr.write(os.environ['FICTIONAL'])\n"
+            "sys.exit(3)"
+        ),
+        source,
+        30,
+        env={**os.environ, "FICTIONAL": "orchard"},
+    )
+    assert (result.returncode, result.stderr) == (3, b"orchard")
+    assert result.stdout == source
+
+
+def test_worker_that_starts_reading_late_receives_everything():
+    # More than a pipe holds, so sending has to continue after the wait.
+    code = "time.sleep(0.7); print(len(sys.stdin.buffer.read()), end='')"
+    result = runtime.run_worker(
+        worker(code), bytes(2_000_000), 30, cancelled=threading.Event()
+    )
+    assert result.stdout == b"2000000"
+
+
+def test_cancel_stops_the_worker_at_once(started):
+    cancelled = threading.Event()
+    threading.Timer(0.5, cancelled.set).start()
+    before = time.monotonic()
+    with pytest.raises(runtime.CancelledError):
+        runtime.run_worker(worker("time.sleep(60)"), b"x", 60, cancelled=cancelled)
+    assert time.monotonic() - before < 20
+    assert started[0].poll() is not None
+
+
+def test_timeout_and_interrupt_leave_no_worker_running(started, monkeypatch):
+    with pytest.raises(subprocess.TimeoutExpired) as error:
+        runtime.run_worker(worker("time.sleep(60)"), b"fictional orchard", 0.5)
+    assert "orchard" not in repr(error.value)
+
+    def interrupt(*args, **kwargs):
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(subprocess.Popen, "communicate", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        runtime.run_worker(worker("time.sleep(60)"), b"", 60)
+    assert [process.poll() is not None for process in started] == [True, True]
+
+
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
@@ -43,11 +113,12 @@ def test_valid_text_replaces_only_half_characters(text, expected):
 @pytest.mark.parametrize("name", ["pdf", "ocr", "voice"])
 def test_imported_text_can_always_be_shown_and_written(tmp_path, monkeypatch, name):
     payload = {"text": "a\ud83db", "pages": 1, "empty_pages": 0, "seconds": 1}
-    monkeypatch.setattr(
-        subprocess,
-        "run",
-        lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload)),
-    )
+    for module in (pdf_text, ocr, voice):
+        monkeypatch.setattr(
+            module,
+            "run_worker",
+            lambda *a, **k: subprocess.CompletedProcess(a, 0, json.dumps(payload)),
+        )
     path = tmp_path / "document"
     path.write_bytes(b"%PDF-1.7 fictional")
     if name == "voice":

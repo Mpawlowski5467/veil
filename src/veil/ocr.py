@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command, valid_text
+from .runtime import command, run_worker, valid_text
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
@@ -81,7 +82,7 @@ def _source(path: Path) -> bytes:
     return source
 
 
-def extract_ocr(path: Path) -> OCRText:
+def extract_ocr(path: Path, cancelled: threading.Event | None = None) -> OCRText:
     """Read PDF/image pixels without changing the source or calling a provider."""
     required = ["PIL", "pypdf", "pypdfium2"]
     if sys.platform == "darwin":
@@ -92,13 +93,7 @@ def extract_ocr(path: Path) -> OCRText:
         raise SettingsError(_ERRORS["tesseract"])
     source = _source(path)
     try:
-        result = subprocess.run(
-            command("ocr"),
-            input=source,
-            capture_output=True,
-            timeout=TIMEOUT,
-            check=False,
-        )
+        result = run_worker(command("ocr"), source, TIMEOUT, cancelled=cancelled)
     except subprocess.TimeoutExpired:
         raise SettingsError(_ERRORS["timeout"]) from None
     except OSError:

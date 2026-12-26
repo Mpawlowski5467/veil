@@ -12,11 +12,12 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
 from .gateway.config import SettingsError
-from .runtime import command, valid_text
+from .runtime import command, run_worker, valid_text
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 100
@@ -76,19 +77,13 @@ def _source(path: Path) -> bytes:
     return source
 
 
-def extract_pdf(path: Path) -> PDFText:
+def extract_pdf(path: Path, cancelled: threading.Event | None = None) -> PDFText:
     """Extract bounded text in a disposable worker; never log document contents."""
     if importlib.util.find_spec("pypdf") is None:
         raise SettingsError("PDF import needs the optional 'veil[pdf]' extra.")
     source = _source(path)
     try:
-        result = subprocess.run(
-            command("pdf"),
-            input=source,
-            capture_output=True,
-            timeout=TIMEOUT,
-            check=False,
-        )
+        result = run_worker(command("pdf"), source, TIMEOUT, cancelled=cancelled)
     except subprocess.TimeoutExpired:
         raise SettingsError(
             "PDF extraction timed out. Choose a smaller or simpler document."

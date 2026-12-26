@@ -18,6 +18,7 @@ from .entities_cli import _check_type, _edit
 from .gateway.config import SettingsError, load_settings, name_detector
 from .gateway.store import literal_types, registered_values
 from .names_cli import configure_names
+from .runtime import run_worker
 from .shield import Shield
 from .startup import isolated_command, run_startup, startup_status
 
@@ -41,6 +42,7 @@ class DesktopController:
         """Resolve the same data folder and optional Codex setup as the CLI."""
         self.directory = service.service_directory(data_dir, config)
         self.config = config
+        self.cancelled = threading.Event()
 
     def snapshot(self) -> dict[str, Any]:
         """Return lifecycle facts, never claim coverage for an active task."""
@@ -177,16 +179,15 @@ class DesktopController:
         arguments = ["doctor", "--json"]
         if self.config is not None:
             arguments += ["--config", str(self.config)]
-        done = subprocess.run(
-            isolated_command(self.directory, *arguments),
-            capture_output=True,
-            text=True,
-            timeout=30,
-            check=False,
-        )
         try:
+            done = run_worker(
+                isolated_command(self.directory, *arguments),
+                b"",
+                30,
+                cancelled=self.cancelled,
+            )
             return json.dumps(json.loads(done.stdout), indent=2)
-        except ValueError:
+        except (ValueError, OSError, subprocess.TimeoutExpired):
             raise SettingsError(
                 "diagnostics could not be loaded; run veil doctor in a terminal"
             ) from None
@@ -195,25 +196,25 @@ class DesktopController:
         """Read a local PDF into the ephemeral preview, without saving its text."""
         from .pdf_text import extract_pdf
 
-        return extract_pdf(path)
+        return extract_pdf(path, self.cancelled)
 
     def import_scan(self, path: Path) -> OCRText:
         """Recognize PDF/image pixels locally without persisting the source."""
         from .ocr import extract_ocr
 
-        return extract_ocr(path)
+        return extract_ocr(path, self.cancelled)
 
     def setup_voice(self) -> str:
         """Install the local speech model only after an explicit setup action."""
         from .voice_model import setup_model
 
-        return setup_model(self.directory)
+        return setup_model(self.directory, self.cancelled)
 
     def import_audio(self, path: Path) -> VoiceText:
         """Transcribe a local audio file into the editable preview."""
         from .voice import transcribe_file
 
-        return transcribe_file(path, self.directory)
+        return transcribe_file(path, self.directory, self.cancelled)
 
     def start_recording(self) -> MicrophoneRecording:
         """Check model readiness before opening the microphone."""
@@ -228,7 +229,7 @@ class DesktopController:
         """Close microphone capture before sending its in-memory WAV to the worker."""
         from .voice import transcribe_audio
 
-        return transcribe_audio(recording.stop(), self.directory)
+        return transcribe_audio(recording.stop(), self.directory, self.cancelled)
 
 
 def run_desktop(data_dir: Path | None = None, config: Path | None = None) -> int:

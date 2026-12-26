@@ -206,9 +206,7 @@ def test_invalid_worker_output_is_private(tmp_path, monkeypatch, payload):
     path = tmp_path / "private.png"
     path.write_bytes(b"fictional")
     monkeypatch.setattr(
-        ocr.subprocess,
-        "run",
-        lambda *a, **k: subprocess.CompletedProcess([], 0, payload),
+        ocr, "run_worker", lambda *a, **k: subprocess.CompletedProcess([], 0, payload)
     )
     with pytest.raises(SettingsError, match="Could not scan") as error:
         ocr.extract_ocr(path)
@@ -223,7 +221,7 @@ def test_timeout_is_private_and_does_not_create_session(tmp_path, monkeypatch, c
     def timeout(*a, **k):
         raise subprocess.TimeoutExpired("private.png", 120, output=b"private text")
 
-    monkeypatch.setattr(ocr.subprocess, "run", timeout)
+    monkeypatch.setattr(ocr, "run_worker", timeout)
     data = tmp_path / "absent"
     assert (
         cli.main(
