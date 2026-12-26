@@ -418,6 +418,27 @@ def test_discard_stops_microphone_and_preserves_previous_input(window, monkeypat
     assert window.source.get("1.0", "end-1c") == "unfinished text"
 
 
+def test_voice_setup_shows_progress_and_offers_repair(window, monkeypatch):
+    release = threading.Event()
+
+    def setup(directory, cancelled, progress):
+        progress(34_000_000, 78_000_000)
+        assert release.wait(3)
+        return "Local voice model is ready."
+
+    monkeypatch.setattr("veil.voice_model.setup_model", setup)
+    window._update_snapshot({**ready_snapshot(), "voice": False})
+    assert window.voice_button["text"] == "Download voice model"
+    window._receive()
+    window.voice_button.invoke()
+    pump(window, lambda: window.busy_text["text"] == "Downloaded 34 of 78 MB")
+    release.set()
+    pump(window, lambda: not window.pending)
+    assert window.busy_text["text"] == ""
+    window._update_snapshot({**ready_snapshot(), "voice": True})
+    assert "repair" in window.voice_button["text"]
+
+
 def test_capture_limit_automatically_stops_and_transcribes(window, monkeypatch):
     from veil.voice import VoiceText
 

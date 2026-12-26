@@ -43,6 +43,7 @@ class DesktopController:
         self.directory = service.service_directory(data_dir, config)
         self.config = config
         self.cancelled = threading.Event()
+        self.progress: tuple[int, int] | None = None
 
     def snapshot(self) -> dict[str, Any]:
         """Return lifecycle facts, never claim coverage for an active task."""
@@ -208,7 +209,13 @@ class DesktopController:
         """Install the local speech model only after an explicit setup action."""
         from .voice_model import setup_model
 
-        return setup_model(self.directory, self.cancelled)
+        def report(received: int, total: int) -> None:
+            self.progress = (received, total)
+
+        try:
+            return setup_model(self.directory, self.cancelled, report)
+        finally:
+            self.progress = None
 
     def import_audio(self, path: Path) -> VoiceText:
         """Transcribe a local audio file into the editable preview."""

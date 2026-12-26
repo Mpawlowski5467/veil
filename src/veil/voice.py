@@ -36,9 +36,16 @@ _ERRORS = {
     "duration": "Voice import accepts up to 5 minutes. Choose a shorter recording.",
     "streams": "Choose an audio-only file with one audio track.",
     "empty": "No speech was recognized. Try a clearer recording.",
+    "silent": (
+        "The audio is completely silent. If you recorded it, check the microphone "
+        "and its permission in your system's privacy settings."
+    ),
     "text": "The transcript exceeds 32768 characters. Choose a shorter recording.",
     "timeout": "Local transcription timed out. Choose a shorter recording.",
-    "model": "Could not load the local voice model. Check its installation.",
+    "model": (
+        "Could not load the local voice model. Repair it in Settings or run "
+        "veil voice setup."
+    ),
     "engine": "Local transcription failed. No partial transcript was returned.",
 }
 
@@ -176,7 +183,7 @@ def _transcribe(source: bytes, data_dir: Path) -> dict[str, str | float]:
     deadline = time.monotonic() + 150
     audio = _decode(source)
     if not audio.any():
-        return {"error": "empty"}
+        return {"error": "silent"}
     try:
         folder = validate_model(data_dir)
         whisper = importlib.import_module("faster_whisper")

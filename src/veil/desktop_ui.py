@@ -1122,15 +1122,16 @@ class DesktopWindow:
             size=10,
             wraplength=660,
         ).pack(anchor="w")
-        self._button(
+        self.voice_button = self._button(
             voice,
             "Download voice model",
             lambda: self.submit(
                 self.controller.setup_voice,
-                "Downloading the public voice model. No audio is sent…",
+                "Setting up the public voice model. No audio is sent…",
                 cancellable=True,
             ),
-        ).pack(anchor="w", pady=(12, 0))
+        )
+        self.voice_button.pack(anchor="w", pady=(12, 0))
 
         appearance = self._card(page)
         self._label(appearance, "Appearance", size=14, bold=True).pack(anchor="w")
@@ -1430,6 +1431,11 @@ class DesktopWindow:
             if value.get("voice")
             else "Model not installed · Download once to enable voice"
         )
+        self.voice_button.configure(
+            text="Check or repair voice model"
+            if value.get("voice")
+            else "Download voice model"
+        )
         state = self.gateway_state = str(value["gateway"]["state"])
         running = state == "running"
         titles = {
@@ -1541,6 +1547,10 @@ class DesktopWindow:
     def _receive(self) -> None:
         if self.closed:
             return
+        progress = self.controller.progress
+        if self.pending and progress is not None:
+            received, total = (round(size / 1_000_000) for size in progress)
+            self.busy_text.configure(text=f"Downloaded {received} of {total} MB")
         try:
             done, value, error, foreground, control = self.results.get_nowait()
         except queue.Empty:
