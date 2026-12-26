@@ -19,6 +19,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from typing import Any, TypeVar
 
+from .._search import CachedIndex
 from ..detectors._secrets import SECRET_TYPES, code_value, credential_type
 from ..detectors.manual import ManualDetector
 from ..placeholders import placeholder_type
@@ -197,54 +198,75 @@ class _KnownValues:
         self._size = -1
         self._types: dict[str, str] = {}
         self._spelled: dict[str, str] = {}  # each spelling, to its value
-        self._pattern: re.Pattern[str] | None = None
+        self._learned: set[tuple[str, str]] = set()  # the vault items used
+        self._index = CachedIndex()
         # Known values folded (see `folded_in`), for the vault size and
         # shortest length they were made for.
         self._folded: tuple[tuple[int, int], re.Pattern[str] | None] | None = None
 
     def reset(self) -> None:
         self._size = -1
+        self._learned = set()
 
-    def _current(self) -> re.Pattern[str] | None:
+    def _refresh(self) -> None:
+        """Learn the values the vault gained since the last call."""
         size = len(self._vault)
-        if size != self._size:
-            types = dict(self._registered)
-            for placeholder, value in self._vault.items():
-                kind = placeholder_type(placeholder)
-                if kind not in (None, "LITERAL") and len(value) >= self.MIN_LENGTH:
-                    if kind in SECRET_TYPES and code_value(value):
-                        continue
-                    types.setdefault(value, kind)
-            self._types = types
-            self._spelled = {
-                spelling: value for value in types for spelling in _spellings(value)
-            }
+        if size == self._size:
+            return
+        items = list(self._vault.items())
+        fresh = [item for item in items if item not in self._learned]
+        if not self._learned or len(self._learned) + len(fresh) != len(items):
+            # The first call, or the vault dropped values too: start over.
+            self._learned, self._types, self._spelled = set(), {}, {}
+            for value, kind in self._registered.items():
+                self._learn(value, kind)
+            fresh = items
+        for placeholder, value in fresh:
+            self._learned.add((placeholder, value))
+            found = placeholder_type(placeholder)
+            if found is None or found == "LITERAL" or len(value) < self.MIN_LENGTH:
+                continue
+            if value not in self._types and not (
+                found in SECRET_TYPES and code_value(value)
+            ):
+                self._learn(value, found)
+        self._size = size
 
-            def alternative(spelling: str) -> str:
-                value = self._spelled[spelling]
-                if (
-                    value not in self._registered
-                    and types[value] in SECRET_TYPES
-                    and _LETTERS.fullmatch(value)
-                ):
-                    return rf"(?<!\w){re.escape(spelling)}(?!\w)"
-                return re.escape(spelling)
+    def _learn(self, value: str, kind: str) -> None:
+        self._types[value] = kind
+        for spelling in _spellings(value):
+            self._spelled[spelling] = value
 
-            values = sorted(self._spelled, key=len, reverse=True)
-            self._pattern = (
-                re.compile(
-                    f"(?P<ph>{_EXACT})|(?P<v>{'|'.join(map(alternative, values))})"
-                )
-                if values
-                else None
-            )
-            self._size = size
-        return self._pattern
+    def _alternative(self, spelling: str) -> str:
+        value = self._spelled[spelling]
+        if (
+            value not in self._registered
+            and self._types[value] in SECRET_TYPES
+            and _LETTERS.fullmatch(value)
+        ):
+            return rf"(?<!\w){re.escape(spelling)}(?!\w)"
+        return re.escape(spelling)
+
+    def _pattern_for(self, text: str) -> re.Pattern[str] | None:
+        """A pattern of the known values in ``text``, or None without any.
+
+        A session may know thousands of values, and the whole conversation is
+        checked for them on every turn. So one index finds which of them occur;
+        most texts then need no pattern at all.
+        """
+        self._refresh()
+        if not text or not self._spelled:
+            return None
+        present = self._index.present([text], self._spelled.keys(), frozenset())
+        if not present:
+            return None
+        values = map(self._alternative, sorted(present, key=len, reverse=True))
+        return re.compile(f"(?P<ph>{_EXACT})|(?P<v>{'|'.join(values)})")
 
     def mask(self, text: str) -> str:
         """Replace every known value left in ``text`` with its placeholder."""
-        pattern = self._current()
-        if pattern is None or not text:
+        pattern = self._pattern_for(text)
+        if pattern is None:
             return text
 
         def replace(match: re.Match[str]) -> str:
@@ -271,7 +293,7 @@ class _KnownValues:
 
     def unprotected(self, text: str) -> str:
         """Blank known values without moving offsets, for partial-secret review."""
-        pattern = self._current()
+        pattern = self._pattern_for(text)
         visible = (
             text
             if pattern is None
@@ -293,7 +315,7 @@ class _KnownValues:
         ``jan-nowak`` all hold "Jan Nowak": how a name that can't be masked
         (a setting's, a property's) would spell a value.
         """
-        self._current()
+        self._refresh()
         key = (self._size, min_length)
         if self._folded is None or self._folded[0] != key:
             values = {_fold(value) for value in self._types}
@@ -310,7 +332,7 @@ class _KnownValues:
 
         With ``min_length``, only values at least that long count.
         """
-        pattern = self._current()
+        pattern = self._pattern_for(text)
         return pattern is not None and any(
             m["v"] is not None and len(m["v"]) >= min_length
             for m in pattern.finditer(text)
