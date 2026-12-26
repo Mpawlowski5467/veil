@@ -47,7 +47,7 @@ class DesktopWindow:
         """Build an idle window; only status reads run automatically."""
         try:
             import tkinter as tk
-            from tkinter import filedialog, ttk
+            from tkinter import filedialog, messagebox, ttk
         except ImportError:
             raise SettingsError(
                 "desktop controls need Python with Tk support installed"
@@ -60,9 +60,11 @@ class DesktopWindow:
                 "desktop controls need an available graphical desktop and Tk"
             ) from None
         self.tk, self.ttk, self.filedialog = tk, ttk, filedialog
+        self.messagebox = messagebox
         self.controller = controller
         self.closed = False
         self.recording: MicrophoneRecording | None = None
+        self.inserted = ""  # Text the app put in Original, not the user's own.
         self.record_lock = threading.Lock()
         self.record_timer: str | None = None
         self.record_started = 0.0
@@ -1654,22 +1656,48 @@ class DesktopWindow:
             )
 
     def _register(self) -> None:
-        if self.pending:
+        if self.pending or self.recording is not None:
             return
         kind, value = self.kind.get(), self.private.get()
-        self.private.set("")
+
+        def saved(message: str) -> None:
+            if self.private.get() == value:
+                self.private.set("")
+            self.notice_label.configure(foreground=_TEAL)
+            self.notice.set(message)
+
         self.submit(
             lambda: self.controller.register(kind, value),
             "Saving private registration…",
+            saved,
         )
 
-    def _example(self) -> None:
-        self._clear_preview()
-        self.source.insert(
-            "1.0", "Please send the draft to jane@example.com before Friday."
+    def _may_replace_text(self) -> bool:
+        """Ask before replacing text the user typed or corrected."""
+        text = self.source.get("1.0", "end-1c")
+        if not text.strip() or text == self.inserted:
+            return True
+        return bool(
+            self.messagebox.askyesno(
+                "Replace your text?",
+                "This replaces the text in Original, and Undo cannot bring it back.",
+                parent=self.root,
+                default="no",
+            )
         )
-        self._set_output("")
+
+    def _insert_text(self, text: str) -> None:
+        self.source.delete("1.0", "end")
+        self.source.insert("1.0", text)
+        self.source.edit_reset()
+        self.inserted = self.source.get("1.0", "end-1c")
         self.source.focus_set()
+
+    def _example(self) -> None:
+        if not self._may_replace_text():
+            return
+        self._clear_preview()
+        self._insert_text("Please send the draft to jane@example.com before Friday.")
 
     def _import_pdf(self) -> None:
         self._import_document(scan=False)
@@ -1694,14 +1722,12 @@ class DesktopWindow:
                 else [("PDF documents", "*.pdf")]
             ),
         )
-        if not selected:
+        if not selected or not self._may_replace_text():
             return
         self._set_output("")
 
         def show(document: PDFText | OCRText) -> None:
-            self.source.delete("1.0", "end")
-            self.source.insert("1.0", document.text)
-            self.source.edit_reset()
+            self._insert_text(document.text)
             self.pdf_detail.configure(text=document.summary)
             self.notice_label.configure(foreground=_TEAL)
             self.notice.set(
@@ -1711,7 +1737,6 @@ class DesktopWindow:
                 else "PDF text is ready. Review it, then choose Preview masking. "
                 "The original PDF is unchanged."
             )
-            self.source.focus_set()
 
         self.submit(
             lambda: (
@@ -1728,16 +1753,13 @@ class DesktopWindow:
 
     def _show_voice(self, document: VoiceText) -> None:
         self.source.configure(state="normal")
-        self.source.delete("1.0", "end")
-        self.source.insert("1.0", document.text)
-        self.source.edit_reset()
+        self._insert_text(document.text)
         self.pdf_detail.configure(text=document.summary)
         self.notice_label.configure(foreground=_TEAL)
         self.notice.set(
             "Voice text is ready. Correct misheard details, then preview masking. "
             "The original audio has not been uploaded or changed."
         )
-        self.source.focus_set()
 
     def _import_audio(self) -> None:
         if self.pending or self.recording is not None:
@@ -1752,7 +1774,7 @@ class DesktopWindow:
                 )
             ],
         )
-        if selected:
+        if selected and self._may_replace_text():
             self._set_output("")
             self.submit(
                 lambda: self.controller.import_audio(Path(selected)),
@@ -1773,6 +1795,8 @@ class DesktopWindow:
                 self._show_voice,
                 cancellable=True,
             )
+            return
+        if not self._may_replace_text():
             return
         self._set_output("")
 

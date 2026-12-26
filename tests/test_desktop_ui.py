@@ -20,17 +20,30 @@ pytestmark = pytest.mark.skipif(
 
 
 @pytest.fixture
-def window(tmp_path):
+def window(tmp_path, monkeypatch):
     # Tcl objects from prior tests must be collected on this thread before a
     # new background action can trigger Python's cyclic garbage collector.
     gc.collect()
     app = DesktopWindow(DesktopController(tmp_path / "absent"))
     app.root.withdraw()
+    # A real dialog would wait for a person; tests that expect one answer it.
+    monkeypatch.setattr(
+        app.messagebox, "askyesno", lambda *a, **k: pytest.fail("unexpected dialog")
+    )
     yield app
     if not app.closed:
         app.close()
     app.executor.shutdown(wait=True, cancel_futures=True)
     app.control_executor.shutdown(wait=True, cancel_futures=True)
+
+
+def answer(window, monkeypatch, reply):
+    """Answer the replace-text question and count how often it is asked."""
+    asked = []
+    monkeypatch.setattr(
+        window.messagebox, "askyesno", lambda *a, **k: asked.append(a) or reply
+    )
+    return asked
 
 
 def pump(window, until):
@@ -260,9 +273,11 @@ def test_pdf_import_updates_preview_without_retaining_previous_undo(
         "import_pdf",
         lambda _: PDFText("jane@example.com", 2, 1),
     )
+    asked = answer(window, monkeypatch, True)
     window.source.insert("1.0", "previous private text")
     window._set_output("previous output")
     window._import_pdf()
+    assert len(asked) == 1
     assert window.pending
     assert window.output.get("1.0", "end-1c") == ""
     window._receive()
@@ -282,6 +297,7 @@ def test_pdf_import_failure_preserves_existing_input(window, monkeypatch):
 
     monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "/local.pdf")
     monkeypatch.setattr(window.controller, "import_pdf", fail)
+    answer(window, monkeypatch, True)
     window.source.insert("1.0", "unfinished input")
     window._import_pdf()
     window._receive()
@@ -307,9 +323,11 @@ def test_scan_import_explains_review_and_clears_previous_undo(window, monkeypatc
     monkeypatch.setattr(
         window.controller, "import_scan", lambda _: OCRText("jane@example.com", 2, 1)
     )
+    asked = answer(window, monkeypatch, True)
     window.source.insert("1.0", "previous private text")
     window._set_output("previous output")
     window._import_scan()
+    assert len(asked) == 1
     assert window.pending
     assert window.output.get("1.0", "end-1c") == ""
     window._receive()
@@ -328,6 +346,7 @@ def test_scan_failure_preserves_input_and_cancel_preserves_preview(window, monke
 
     monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "/scan.png")
     monkeypatch.setattr(window.controller, "import_scan", fail)
+    answer(window, monkeypatch, True)
     window.source.insert("1.0", "unfinished input")
     window._set_output("previous output")
     window._import_scan()
@@ -349,6 +368,7 @@ def test_audio_import_enters_editable_review_without_undo(window, monkeypatch):
     monkeypatch.setattr(
         window.controller, "import_audio", lambda _: VoiceText("Jane example", 2)
     )
+    answer(window, monkeypatch, True)
     window.source.insert("1.0", "unfinished text")
     window._set_output("old output")
     window._import_audio()
@@ -409,6 +429,7 @@ def test_record_stop_transcribes_only_after_device_is_closed(window, monkeypatch
 
 
 def test_discard_stops_microphone_and_preserves_previous_input(window, monkeypatch):
+    answer(window, monkeypatch, True)
     window.source.insert("1.0", "unfinished text")
     recording = start_fake_recording(window, monkeypatch)
     window._discard_recording()
@@ -981,6 +1002,91 @@ def test_scrolling_over_a_choice_moves_the_page_and_keeps_the_choice(window):
     assert not window.provider_dirty
 
 
+@pytest.mark.parametrize("action", ["example", "pdf", "scan", "audio", "record"])
+def test_typed_text_is_replaced_only_after_a_yes(window, monkeypatch, action):
+    started = []
+    monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "/local")
+    for name in ("import_pdf", "import_scan", "import_audio"):
+        monkeypatch.setattr(window.controller, name, started.append)
+    monkeypatch.setattr(
+        window.controller, "start_recording", lambda: started.append("microphone")
+    )
+    run = {
+        "example": window._example,
+        "pdf": window._import_pdf,
+        "scan": window._import_scan,
+        "audio": window._import_audio,
+        "record": window._record_voice,
+    }[action]
+    window.source.insert("1.0", "my own draft")
+    window._set_output("my own preview")
+    asked = answer(window, monkeypatch, False)
+    run()
+    window.executor.submit(lambda: None).result(3)
+    assert len(asked) == 1
+    assert not started
+    assert not window.pending
+    assert window.source.get("1.0", "end-1c") == "my own draft"
+    assert window.output.get("1.0", "end-1c") == "my own preview"
+
+
+def test_text_the_app_inserted_is_replaced_without_asking(window, monkeypatch):
+    from veil.pdf_text import PDFText
+
+    monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "/local")
+    monkeypatch.setattr(
+        window.controller, "import_pdf", lambda _: PDFText("from the document\n", 1, 0)
+    )
+    window._receive()
+    window._example()
+    example = window.source.get("1.0", "end-1c")
+    window._example()
+    assert window.source.get("1.0", "end-1c") == example
+    window._import_pdf()
+    pump(window, lambda: not window.pending)
+    assert "from the document" in window.source.get("1.0", "end-1c")
+    window._example()
+    assert window.source.get("1.0", "end-1c") == example
+    # One correction makes it the user's own text.
+    window.source.insert("end", " Thanks.")
+    asked = answer(window, monkeypatch, False)
+    window._example()
+    assert len(asked) == 1
+    assert window.source.get("1.0", "end-1c") == example + " Thanks."
+
+
+def test_private_value_is_cleared_only_after_it_is_saved(window, monkeypatch):
+    def refuse(kind, value):
+        raise SettingsError("config.json could not be saved")
+
+    monkeypatch.setattr(window.controller, "register", refuse)
+    window._receive()
+    window.private.set("Jan Nowak")
+    window._register()
+    pump(window, lambda: not window.pending)
+    assert window.notice.get() == "config.json could not be saved"
+    assert window.private.get() == "Jan Nowak"
+
+    monkeypatch.setattr(window.controller, "register", lambda *_: "Value registered.")
+    recording = start_fake_recording(window, monkeypatch)
+    window._register()
+    assert window.private.get() == "Jan Nowak"
+    window._discard_recording()
+    pump(window, lambda: recording.cancelled.is_set() and not window.pending)
+
+    window._register()
+    pump(window, lambda: not window.pending)
+    assert window.private.get() == ""
+    assert window.notice.get() == "Value registered."
+
+    # A second value typed while the first is saved stays in the field.
+    window.private.set("Jan Nowak")
+    window._register()
+    window.private.set("Ada Quill")
+    pump(window, lambda: not window.pending)
+    assert window.private.get() == "Ada Quill"
+
+
 def test_return_registers_the_private_value(window, monkeypatch):
     calls = []
     monkeypatch.setattr(
@@ -1136,6 +1242,7 @@ def test_audio_picker_failure_and_cancel_preserve_input(window, monkeypatch):
 
     monkeypatch.setattr(window.filedialog, "askopenfilename", lambda **_: "")
     monkeypatch.setattr(window.controller, "import_audio", fail)
+    answer(window, monkeypatch, True)
     window.source.insert("1.0", "unfinished input")
     window._set_output("current output")
     window._import_audio()
