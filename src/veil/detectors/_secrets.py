@@ -11,9 +11,13 @@ import binascii
 import json
 import re
 import urllib.parse
-from collections.abc import Iterator
+from bisect import bisect_left
+from collections.abc import Callable, Iterable, Iterator
 
+from .._text import separated
 from ..types import Span
+from ._code import CodeReader
+from ._json_text import decoded_strings
 
 SECRET_TYPES = ("API_KEY", "TOKEN", "PASSWORD", "PRIVATE_KEY", "CREDENTIAL")
 _CONCAT = re.compile(r"[ \t]*\+[ \t]*")
@@ -59,6 +63,8 @@ _ANNOTATION = re.compile(
     r"(?:[ \t]+:?=(?![=>])[ \t]*|:?=(?![=>])(?=[ \t\"'`])[ \t]*)"
 )
 _QUOTES = frozenset("\"'`")
+_FIRST_QUOTE = re.compile(r"(?m)^[^\"'`\n]*[\"'`]")
+_JSON_DEPTH = 4  # JSON inside JSON inside JSON inside JSON
 _BARE = re.compile(r"[^\s\"'`<>{}\[\]()]+")
 # YAML/INI/prose values run to the end of their clause, never stopping mid-phrase.
 _LINE_REST = re.compile(r"[^\r\n]*")
@@ -90,6 +96,7 @@ _FORM_HEADER = re.compile(
 _HTTP_HEADER_LINE = re.compile(
     r"[ \t]*[A-Za-z0-9!#$%&'*+.^_`|~-]+:[^\r\n]*(?:\r?\n|\Z)"
 )
+_BLANK_LINE = re.compile(r"[ \t]*\r?\n")
 _FORM_PARAMETER = re.compile(r"(?:^|&)(?P<name>[^&=\s]+)=(?P<value>[^&]*)")
 _COOKIE_HEADER = re.compile(
     r"(?im)^[ \t]*(?:set-cookie|cookie):[ \t]*(?P<pairs>[^\r\n]+)"
@@ -133,6 +140,10 @@ _JSON_KEY = re.compile(
 _ESCAPED_KEY = re.compile(
     r'\\(?<!\\\\)(?P<escape>\\{0,14})"(?P<name>[A-Za-z_][A-Za-z0-9_.-]{0,127})'
     r'\\(?P=escape)"[ \t]*:[ \t]*\\(?P=escape)"'
+)
+# The opening quote of a string inside a JSON string.
+_ESCAPED_QUOTE = re.compile(
+    r'(?P<quote>(?P<run>\\+)")(?P<triple>(?P=quote)(?P=quote))?'
 )
 # PHP/Perl hash keys, Perl -named arguments and Ruby symbols before '=>'; only
 # quoted values follow. Arrow functions make '=>' common, so keys are read back
@@ -181,7 +192,7 @@ _QUOTED_CONTINUATION = re.compile(
 # credentials. Never add ordinary words that are also weak passwords (admin,
 # secret, postgres): those stay protected.
 _CODE_WORD_LIST = (
-    "None null nil NULL nullptr undefined true false ~ "
+    "None null nil NULL nullptr undefined true false True False ~ "
     "str string String Str int bytes bool boolean Boolean number Number "
     "any Any unknown object Object char byte float double long Integer Long "
     "rune u8 u16 u32 u64 u128 usize i8 i16 i32 i64 i128 isize f32 f64 "
@@ -613,12 +624,10 @@ def _form_values(text: str) -> tuple[list[Span], set[int]]:
         # missing. Repeated Content-Type lines must not cause quadratic rescans.
         while extra := _HTTP_HEADER_LINE.match(text, cursor):
             cursor = extra.end()
-        if text.startswith("\r\n", cursor):
-            cursor += 2
-        elif text.startswith("\n", cursor):
-            cursor += 1
-        else:
+        blank = _BLANK_LINE.match(text, cursor)
+        if blank is None:
             continue
+        cursor = blank.end()
         end = text.find("\n", cursor)
         end = len(text) if end < 0 else end
         body = text[cursor:end].rstrip("\r")
@@ -731,6 +740,18 @@ def _escaped_string_end(text: str, start: int, depth: int) -> int:
         end = run_end
     # Truncated input: protect through the end, not a partial value.
     return len(text)
+
+
+def _escaped_quoted(text: str, start: int) -> tuple[int, int] | None:
+    r"""Offsets of a value in escaped quotes: KEY=\"value\" in a JSON string."""
+    opening = _ESCAPED_QUOTE.match(text, start)
+    if opening is None:
+        return None
+    if opening["triple"]:
+        end = text.find(opening[0], opening.end())
+        return opening.end(), len(text) if end < 0 else end
+    end = _escaped_string_end(text, opening.end(), len(opening["run"]))
+    return opening.end(), end
 
 
 def _json_fields(text: str) -> Iterator[Span]:
@@ -851,43 +872,142 @@ def _basic_auth(value: str) -> bool:
         return False
 
 
-def detect(text: str) -> list[Span]:
-    """Find supported prefixed keys, tokens, assignments, URLs, and PEM blocks."""
+class _QuotedLines:
+    """Knows whether a position in a text comes after a quote on its line."""
+
+    def __init__(self, text: str) -> None:
+        self._text = text
+        self._opens: list[int] | None = None
+        self._ends: list[int] = []
+
+    def in_string(self, position: int) -> bool:
+        if self._opens is None:
+            self._opens = [m.end() - 1 for m in _FIRST_QUOTE.finditer(self._text)]
+            for quote in self._opens:
+                end = self._text.find("\n", quote)
+                self._ends.append(len(self._text) if end < 0 else end)
+        line = bisect_left(self._opens, position) - 1
+        return line >= 0 and position <= self._ends[line]
+
+
+def _in_place(text: str, view: str, spans: Iterable[Span]) -> Iterator[Span]:
+    """Spans found in ``view``, with their values as ``text`` spells them."""
+    for span in spans:
+        start, end = span.start, span.end
+        while start < end and view[end - 1] != text[end - 1]:
+            end -= 1
+        while start < end and view[start] != text[start]:
+            start += 1
+        if start < end:
+            yield _span(text, start, end, span.entity_type)
+
+
+def _line_values(
+    find: Callable[[str], Iterable[Span]], text: str, view: str, quotes: _QuotedLines
+) -> Iterator[Span]:
+    """Values that ``find`` reads up to the end of a line or a quote.
+
+    ``text`` shows a quoted value or one with a backslash whole. ``view`` also
+    shows the lines inside a JSON string, and where an unquoted value ends there.
+    """
+    found = {span.start: span for span in find(text)}
+    if view != text:
+        for span in _in_place(text, view, find(view)):
+            quoted = text[span.start - 1 : span.start] in _QUOTES
+            if span.start not in found or (not quoted and quotes.in_string(span.start)):
+                found[span.start] = span
+    yield from found.values()
+
+
+def _inside_strings(text: str, depth: int) -> list[Span]:
+    """Secrets in the JSON strings of ``text``, read as the text they hold."""
+    found = []
+    for string in decoded_strings(text):
+        inner = string.text
+        spans = detect(
+            inner, separated(inner), separated(inner, percent=True), depth=depth
+        )
+        for span in spans:
+            start, end = string.span(span.start, span.end)
+            found.append(_span(text, start, end, span.entity_type))
+    return found
+
+
+def _without_escaped_quotes(outer: list[Span], inner: list[Span]) -> list[Span]:
+    r"""Drop a span that starts at the escaped quote before a value in ``inner``.
+
+    Read as it is spelled, the value in --password \"two words\" ends at the
+    space and its quote belongs to it.
+    """
+    starts = {span.start: span.end for span in inner}
+    kept = []
+    for span in outer:
+        value = span.start + len(span.value) - len(span.value.lstrip("\\\"'`"))
+        end = starts.get(value)
+        if value == span.start or end is None or end < span.end:
+            kept.append(span)
+    return kept
+
+
+def detect(
+    text: str,
+    view: str | None = None,
+    percent_view: str | None = None,
+    *,
+    depth: int = _JSON_DEPTH,
+) -> list[Span]:
+    """Find supported prefixed keys, tokens, assignments, URLs, and PEM blocks.
+
+    ``view`` and ``percent_view`` are ``text`` with escaped separators blanked
+    (see `separated`). They show lines, and where a key or an unquoted value
+    starts and ends; quoted values, which may contain such escapes, are read from
+    ``text``. Strings are also read as the text they hold, ``depth`` levels deep.
+    """
+    view = text if view is None else view
+    percent_view = view if percent_view is None else percent_view
+    quotes = _QuotedLines(text)
     found = list(_private_keys(text))
-    query_spans, query_starts = _url_parameters(text)
-    found.extend(query_spans)
-    form_spans, form_starts = _form_values(text)
-    found.extend(form_spans)
+    query_spans, query_starts = _url_parameters(view)
+    found.extend(_in_place(text, view, query_spans))
+    form_spans, form_starts = _form_values(view)
+    found.extend(_in_place(text, view, form_spans))
     query_starts.update(form_starts)
-    cookie_spans, cookie_starts = _cookies(text)
-    found.extend(cookie_spans)
+    cookie_spans, cookie_starts = _cookies(view)
+    found.extend(_in_place(text, view, cookie_spans))
     query_starts.update(cookie_starts)
-    block_spans, block_starts = _block_values(text)
-    found.extend(block_spans)
-    query_starts.update(block_starts)
-    found.extend(_labelled_values(text))
-    found.extend(_flag_values(text))
-    found.extend(_continued_quoted_values(text))
+    query_starts.update(_block_values(view)[1])
+    for find in (
+        lambda source: _block_values(source)[0],
+        _labelled_values,
+        _flag_values,
+        _continued_quoted_values,
+        _hash_rocket_values,
+    ):
+        found.extend(_line_values(find, text, view, quotes))
     found.extend(_json_fields(text))
     found.extend(_encoded_credential_values(text))
-    found.extend(_hash_rocket_values(text))
-    for match in _PREFIXED.finditer(text):
+    for match in _PREFIXED.finditer(percent_view):
         kind = "API_KEY" if match["api"] is not None else "TOKEN"
         found.append(_span(text, match.start(), match.end(), kind))
-    for match in _JWT.finditer(text):
+    for match in _JWT.finditer(view):
         if _jwt_header(match[0]):
             found.append(_span(text, match.start(), match.end(), "TOKEN"))
-    for match in _AUTH.finditer(text):
+    for match in _AUTH.finditer(view):
         if match["scheme"].lower() == "bearer" or _basic_auth(match["value"]):
             found.append(_span(text, match.start("value"), match.end("value"), "TOKEN"))
-    for match in _URL.finditer(text):
+    for match in _URL.finditer(view):
         found.append(
             _span(text, match.start("value"), match.end("value"), "CREDENTIAL")
         )
     # Skip consumed quoted values: apparent assignments inside one password
     # must not cause repeated scans of its remaining tail.
     cursor = 0
-    while assignment := _ASSIGNMENT.search(text, cursor):
+    code = CodeReader(view)
+    while assignment := _ASSIGNMENT.search(view, cursor):
+        if assignment[0] != text[assignment.start() : assignment.end()] and (
+            not quotes.in_string(assignment.start())
+        ):  # a password that starts with a backslash
+            assignment = _ASSIGNMENT.match(text, assignment.start()) or assignment
         cursor = assignment.end()
         assigned_type = credential_type(assignment["name"])
         if assigned_type is None or cursor in query_starts:
@@ -895,6 +1015,23 @@ def detect(text: str) -> list[Span]:
         value = _assigned_value(text, assignment)
         if value is not None:
             start, end, quoted = value
+            if not quoted and (escaped := _escaped_quoted(text, start)):
+                start, end = escaped
+                quoted = True
+            if (
+                not quoted
+                and view[start:end] != text[start:end]
+                and quotes.in_string(start)
+            ):
+                # An escaped line break ends an unquoted value, as a real one
+                # does: "password: ...\nuser: ..." in a JSON file. Outside a
+                # string, the backslash may be part of the password.
+                value = _assigned_value(view, assignment)
+                if value is None:
+                    continue
+                start, end, quoted = value
+            if not quoted and code.is_code(assignment, start, end):
+                continue  # a statement may hold an assignment of its own
             cursor = max(cursor, end)
             if _literal(text[start:end]):
                 found.append(_span(text, start, end, assigned_type))
@@ -904,4 +1041,5 @@ def detect(text: str) -> list[Span]:
                 for fragment in _concatenated_literals(text, start, end, assigned_type):
                     found.append(fragment)
                     cursor = max(cursor, fragment.end + 1)
-    return found
+    inside = _inside_strings(text, depth - 1) if depth else []
+    return _without_escaped_quotes(found, inside) + inside

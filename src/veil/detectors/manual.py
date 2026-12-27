@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import ClassVar
 
 from .._search import LiteralIndex
-from .._text import find_token
+from .._text import find_token, separated
 from ..placeholders import validate_entity_type
 from ..types import Span
 
@@ -62,11 +62,27 @@ class ManualDetector:
         return dict(self._entities)
 
     def detect(self, text: str) -> list[Span]:
-        """Return every occurrence of every registered value, sorted by position.
+        r"""Return every occurrence of every registered value, sorted by position.
 
         Occurrences of different values may overlap (``"Jan Nowak"`` and
-        ``"Nowak"``); the masker keeps the longest.
+        ``"Nowak"``); the masker keeps the longest. A value right after an
+        escaped line break (the ``\n`` in a JSON file) is a whole word too.
         """
+        spans = self._occurrences(text)
+        view = separated(text, percent=True)
+        if view != text:
+            known = {(span.start, span.end) for span in spans}
+            spans.extend(
+                span
+                for span in self._occurrences(view)
+                if (span.start, span.end) not in known
+                # Offsets are shared, so this skips only blanked characters.
+                and text.startswith(span.value, span.start)
+            )
+            spans.sort(key=lambda s: (s.start, -len(s)))
+        return spans
+
+    def _occurrences(self, text: str) -> list[Span]:
         entities = self._entities
         index = self._current_index()
         if index is not None:

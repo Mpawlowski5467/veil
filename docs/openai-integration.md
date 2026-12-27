@@ -159,7 +159,7 @@ Use a different `thread-id` for every conversation. The library remains independ
 | --- | --- |
 | Instructions, messages, visible reasoning, refusals | Mask outbound supported text; restore returned visible text. |
 | Function/custom tool input and output | Mask outbound text. Buffer returned tool input until complete, restore exact placeholders, then check it before delivery. Function JSON is encoded again so restored quotes stay valid. |
-| JSON and SSE replies | Restore visible text, including placeholders split across chunks. Malformed/incomplete streams fail with an error. Subscription SSE without a content-type header still goes through the strict parser. |
+| JSON and SSE replies | Restore visible text, including placeholders split across chunks. Malformed/incomplete streams fail with an error. A reply that OpenAI itself stops (`response.failed`, `response.incomplete`) keeps its reason, without the tool calls it left unfinished. Subscription SSE without a content-type header still goes through the strict parser. |
 | History | Reuse the model's original masked text and tool inputs from the local ledger. |
 | Encrypted reasoning | Replay only opaque values previously received through the same Veil session. The ciphertext is not inspected. |
 | Metadata | Mask text and object keys; hash cache, safety, and user identifiers. |
@@ -179,7 +179,7 @@ This is a check before model-generated arguments reach the client, not a Codex e
 
 ## Other boundaries
 
-- Images, files, audio, hosted tools, structured output formats, unknown fields, and unknown input items are refused. File text read by a local tool can be masked when it enters a supported tool-result request.
+- Images, files, audio, hosted tools, structured output formats, unknown fields, and unknown input items are refused. A setting sent as `null` means its default and is left out. File text read by a local tool can be masked when it enters a supported tool-result request.
 - Only Responses and the model catalog are forwarded. Uploads, `/responses/compact`, and other endpoints are refused. A remote-compaction request receives a final HTTP 400 with `x-should-retry: false` and instructions to start a new protected chat. Its history is not forwarded.
 - The unreleased checkout also rejects fragments and absolute-form model request targets before forwarding. Existing Responses and validated model-catalog query rules remain in place.
 - Stored conversation references and `previous_response_id` are refused. Replay history locally and start new conversations through Veil. Unseen encrypted state from imported conversations is refused.

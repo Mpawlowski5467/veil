@@ -27,6 +27,7 @@ from pathlib import Path
 from typing import Any, TextIO
 from urllib.parse import urlsplit
 
+from .._text import contains_token
 from ..placeholders import placeholder_type
 from ..vault.sqlite import SQLiteVault
 
@@ -103,9 +104,20 @@ def _strings(value: Any) -> Iterator[str]:
 
 
 def count_values(tool_input: Any, values: Iterable[str]) -> int:
-    """Count how many of ``values`` appear anywhere in a tool call's input."""
+    """Count how many of ``values`` appear anywhere in a tool call's input.
+
+    A value of one or two characters counts only as a whole word, as when the
+    gateway masks it: the name "Li" is not in "Library".
+    """
     texts = list(_strings(tool_input))
-    return sum(1 for value in set(values) if any(value in text for text in texts))
+    return sum(
+        1
+        for value in set(values)
+        if any(
+            value in text and (len(value) > 2 or contains_token(text, value))
+            for text in texts
+        )
+    )
 
 
 def _decision(decision: str, reason: str) -> dict[str, Any]:

@@ -110,3 +110,52 @@ def find_token(text: str, value: str) -> Iterator[int]:
 def contains_token(text: str, value: str) -> bool:
     """Return whether ``value`` occurs in ``text`` as a whole token."""
     return next(find_token(text, value), None) is not None
+
+
+# Separators as source text and JSON files spell them. The letter or digit an
+# escape ends with is not part of the value after it: the "n" of "\\n555-..."
+# is a line break. Any number of backslashes counts, for JSON inside JSON; the
+# lookbehind reads each run of them once.
+_RUN = r"(?<!\\)\\+"
+_CR, _LF = r"(?:r|u000[dD]|x0[dD])", r"(?:n|u000[aA]|x0[aA])"
+_SEPARATOR_RE = re.compile(
+    rf"(?P<crlf>{_RUN}{_CR}\\+{_LF})"
+    rf"|(?P<line>{_RUN}(?:{_CR}|{_LF}|u202[89]))"
+    rf"|(?:\x1b|{_RUN}(?:x1[bB]|u001[bB]|033|e))\[[0-9;?]*[A-Za-z]"  # colours
+    rf"|{_RUN}(?:t|u00[01][0-9A-Fa-f]|u00[aA]0|x[01][0-9A-Fa-f])"
+)
+# Percent escapes of anything but letters, digits, "-", ".", and "_".
+_PERCENT_RE = re.compile(
+    r"%(?:[01][0-9A-Fa-f]|2[0-9A-CFa-cf]|3[A-Fa-f]|40|5[B-Eb-e]|60|7[B-Fb-f])"
+)
+
+
+def separated(text: str, *, percent: bool = False) -> str:
+    r"""Return ``text`` with escaped separators blanked, every offset kept.
+
+    Detectors look at this copy to see where a value starts and ends, then
+    take the value itself from the original text.
+
+    Args:
+        text: Any text; most holds no escapes and is returned as it is.
+        percent: Also blank percent escapes such as ``%20``. Not for email
+            addresses, whose local part may contain ``%``.
+
+    Example:
+        >>> separated(r"Call\n555-123-4567")
+        'Call \n555-123-4567'
+    """
+    if "\\" in text or "\x1b" in text:
+        text = _SEPARATOR_RE.sub(_blank_separator, text)
+    if percent and "%" in text:
+        text = _PERCENT_RE.sub("\t\t\t", text)
+    return text
+
+
+def _blank_separator(match: re.Match[str]) -> str:
+    # The line starts right after the escape, and ends before it.
+    if match["crlf"]:
+        return "\r\n".rjust(len(match[0]))
+    if match["line"]:
+        return "\n".rjust(len(match[0]))
+    return "\t" * len(match[0])  # not a space, which may group digits

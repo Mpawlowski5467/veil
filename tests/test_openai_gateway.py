@@ -149,6 +149,33 @@ class TestRequests:
         assert masked["input"][1]["content"][0]["text"] == "[EMAIL_1]"
 
     @pytest.mark.parametrize(
+        "name",
+        [
+            *("stream", "parallel_tool_calls", "temperature", "top_p", "include"),
+            *("max_output_tokens", "max_tool_calls", "service_tier", "truncation"),
+            *("tools", "tool_choice", "reasoning", "text", "prompt_cache_retention"),
+        ],
+    )
+    def test_a_null_setting_is_the_default(self, adapters, name):
+        masked = adapters[2].mask({"model": "gpt-5", "input": EMAIL, name: None})
+        assert name not in masked
+        assert masked["input"] == "[EMAIL_1]"
+
+    def test_null_settings_inside_a_group_are_left_out(self, adapters):
+        body = {
+            "input": EMAIL,
+            "reasoning": {"effort": "low", "summary": None},
+            "text": {"format": None, "verbosity": "low"},
+        }
+        masked = adapters[2].mask(body)
+        assert masked["reasoning"] == {"effort": "low"}
+        assert masked["text"] == {"verbosity": "low"}
+
+    def test_a_null_model_is_refused(self, adapters):
+        with pytest.raises(UnsupportedRequestError, match="model"):
+            adapters[2].mask({"model": None, "input": EMAIL})
+
+    @pytest.mark.parametrize(
         "extra",
         [
             {"future_field": EMAIL},
@@ -553,6 +580,71 @@ class TestStreams:
         assert stream.failed
         assert stream.feed(text_events()) == ""
 
+    @pytest.mark.parametrize("kind", ["failed", "incomplete"])
+    def test_a_reply_stopped_early_keeps_the_reason(self, adapters, kind):
+        reason = {
+            "error": {"code": "rate_limit_exceeded", "message": "Try again in 20s."},
+            "incomplete_details": {"reason": "max_output_tokens"},
+        }
+        call = {
+            "type": "function_call",
+            "id": "t1",
+            "call_id": "c1",
+            "name": "write",
+            "arguments": '{"to":"[EMAIL_1]","te',
+            "status": "incomplete",
+        }
+        text = "Hi [PERSON_1], mail [EMA"
+        source = events(
+            {
+                "type": "response.output_text.delta",
+                "item_id": "msg_1",
+                "content_index": 0,
+                "delta": text,
+            },
+            {"type": "response.output_item.added", "item": {**call, "arguments": ""}},
+            {
+                "type": "response.function_call_arguments.delta",
+                "item_id": "t1",
+                "delta": call["arguments"],
+            },
+            {
+                "type": f"response.{kind}",
+                "response": {"output": [reply_item(text), call], **reason},
+            },
+        )
+        adapters[0].mask(f"{NAME} {EMAIL}")
+        stream = ResponsesStreamRestorer(adapters[0], adapters[1])
+        output = parse_events(stream.feed(source) + stream.finish())
+        last = output[-1]
+        assert last["type"] == f"response.{kind}"
+        assert last["response"]["error"] == reason["error"]
+        assert last["response"]["incomplete_details"] == reason["incomplete_details"]
+        items = last["response"]["output"]
+        assert [item["type"] for item in items] == ["message"]
+        shown = "".join(e.get("delta", "") for e in output)
+        assert shown == items[0]["content"][0]["text"] == f"Hi {NAME}, mail [EMA"
+        assert not any("arguments" in e["type"] for e in output)
+        assert [e["sequence_number"] for e in output] == list(range(len(output)))
+        assert stream.failed is None
+        assert stream.terminal_error
+        assert not stream.completed
+
+    def test_a_stopped_reply_keeps_the_calls_it_finished(self, adapters):
+        adapters[0].mask(EMAIL)
+        done = {
+            "type": "function_call",
+            "call_id": "c1",
+            "name": "write",
+            "arguments": '{"to":"[EMAIL_1]"}',
+            "status": "completed",
+        }
+        half = {**done, "call_id": "c2", "arguments": "{", "status": "incomplete"}
+        reply = {"status": "incomplete", "output": [done, half]}
+        restored = adapters[3].response(reply)["output"]
+        assert [item["call_id"] for item in restored] == ["c1"]
+        assert json.loads(restored[0]["arguments"]) == {"to": EMAIL}
+
     @pytest.mark.parametrize(
         "source",
         [
@@ -679,6 +771,7 @@ class TestHTTP:
         error = json.loads(payload)["error"]
         assert error["type"] == "invalid_request_error"
         assert "future_field" in error["message"]
+        assert "turn off the setting or feature" in error["message"]
         assert "Claude Code" not in error["message"]
         assert "/rewind" not in error["message"]
         assert EMAIL not in payload.decode()
