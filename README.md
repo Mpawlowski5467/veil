@@ -159,7 +159,8 @@ goes before the subcommand. [Registration and removal](docs/entities.md).
 
 ## Use Veil in Python
 
-This example runs locally without an API key:
+[Install Veil from GitHub](docs/install.md); it is not on PyPI. This example runs locally
+without an API key:
 
 ```python
 from veil import Shield
@@ -186,7 +187,8 @@ print(restored.text)
 
 Use one `Shield` per conversation. Send only the masked text to your provider
 and keep the originals and mappings local. The [Python guide](docs/python-guide.md)
-covers model wrappers, custom patterns, streaming, storage, and warning handling.
+covers model wrappers, async calls, message lists, JSON, custom patterns, streaming,
+storage, and warning handling.
 
 ## What Veil detects
 
@@ -249,7 +251,7 @@ Use fictional examples in [beta feedback](https://github.com/Mpawlowski5467/veil
 | Desktop candidate | [Desktop/menu bar](docs/desktop.md) · [Mac app](docs/macos-app.md) · [Startup and recovery](docs/background-gateway.md#automatic-login-startup-unreleased) |
 | Integrations | [Claude Code](docs/claude-code.md) · [Codex](docs/openai-integration.md) · [Assistant skill](docs/assistant-skills.md) |
 | Local imports (RC) | [PDF text](docs/pdf-text.md) · [OCR](docs/ocr.md) · [Voice](docs/voice.md) |
-| Everyday use | [Files and clipboard](docs/chat-workflow.md) · [Verification](docs/verification.md) · [Upgrade and recovery](docs/upgrading.md) |
+| Everyday use | [Install](docs/install.md) · [Files and clipboard](docs/chat-workflow.md) · [Verification](docs/verification.md) · [Upgrade and recovery](docs/upgrading.md) |
 | Configuration | [Private values](docs/entities.md) · [Local names](docs/local-names.md) · [Providers](docs/providers.md) · [Settings and storage](docs/configuration.md) · [Secret review](docs/secret-review.md) |
 | Evidence and limits | [Compatibility](docs/compatibility.md) · [Detection baseline](docs/detection-results.md) · [Workflow evaluation](docs/leak-evaluation.md) · [Threat model](docs/threat-model.md) |
 

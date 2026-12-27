@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from . import service
+from ._extras import extra_hint
 from .detectors.literal import LiteralPlaceholderDetector
 from .detectors.regex import RegexDetector
 from .entities_cli import _check_type, _edit
@@ -290,9 +291,7 @@ def run_tray(data_dir: Path | None = None, config: Path | None = None) -> int:
         pystray = importlib.import_module("pystray")
         importlib.import_module("PIL.Image")
     except ImportError:
-        raise SettingsError(
-            "menu-bar controls need the optional 'veil[tray]' extra"
-        ) from None
+        raise SettingsError(f"menu-bar controls need {extra_hint('tray')}") from None
     except Exception:
         raise SettingsError(
             "the tray backend could not connect to a graphical desktop"

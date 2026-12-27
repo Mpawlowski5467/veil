@@ -274,7 +274,7 @@ def test_size_limit_and_regular_files(tmp_path):
 
 def test_missing_voice_runtime_and_model_are_actionable(tmp_path, monkeypatch):
     monkeypatch.setattr(voice_model.importlib.util, "find_spec", lambda _: None)
-    with pytest.raises(SettingsError, match=r"veil\[voice\]"):
+    with pytest.raises(SettingsError, match=r"veil-mask\[voice\]"):
         voice.transcribe_audio(b"audio", tmp_path)
     monkeypatch.setattr(voice, "require_voice", lambda: None)
     with pytest.raises(SettingsError, match="veil voice setup"):

@@ -28,7 +28,7 @@ from veil import Shield, __version__
 
 HERE = Path(__file__).resolve().parent
 ASSETS = HERE.parent / "assets"
-MARK = HERE.parents[1] / "src" / "veil" / "assets" / "veil-mark.png"
+MARK = ASSETS / "veil-mark.png"
 
 W, H = 1280, 720  # design units; every position below uses them
 OUTPUT = 1.5  # 1920 x 1080 video

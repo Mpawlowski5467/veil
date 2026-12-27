@@ -60,6 +60,8 @@ Python's `\b` treats underscores and Chinese, Japanese, and Korean characters as
 
 ## Names and other values patterns can't find
 
+Register the exact values you know:
+
 ```python
 >>> shield = Shield()
 >>> shield.add_entity("Anna Kowalska", "PERSON")
@@ -205,9 +207,145 @@ called. Restoration warnings raise after the reply arrives. This catches
 reported problems; it cannot catch sensitive information the detectors never
 recognize.
 
-For async calls, structured messages, or tool workflows, use `mask()` and
-`restore()` at the appropriate boundaries and handle their warnings. `wrap()`
-is a synchronous text-in, text-out helper.
+`wrap()` handles only a synchronous call with one string in and one string out. For
+anything else, call `mask()` before sending and `restore()` on the reply, as below.
+
+## Async calls and streams
+
+```python
+import asyncio
+
+from veil import Shield, ShieldError
+
+shield = Shield(redact_warnings=True)
+shield.add_entity("Jan Nowak", "PERSON")
+
+
+async def call_model(prompt: str) -> str:
+    # Replace this stand-in with your provider's async SDK call.
+    assert prompt == "Email [PERSON_1] at [EMAIL_1]."
+    return "Hi [PERSON_1], following up on the invoice..."
+
+
+async def ask(prompt: str) -> str:
+    masked = shield.mask(prompt)
+    if masked.warnings:
+        raise ShieldError("mask", masked.warnings)  # nothing has been sent
+    reply = shield.restore(await call_model(masked.text))
+    if reply.warnings:
+        raise ShieldError("restore", reply.warnings)
+    return reply.text
+
+
+assert asyncio.run(ask("Email Jan Nowak at jan.n@example.com.")) == (
+    "Hi Jan Nowak, following up on the invoice..."
+)
+```
+
+An async stream arrives in chunks that can split a placeholder, so pass each chunk
+through one `stream_restorer()`:
+
+```python
+async def stream_model(prompt: str):
+    for chunk in ("Hi [PER", "SON_1], I wrote to [EMA", "IL_1]."):
+        yield chunk
+
+
+async def ask_streaming(prompt: str):
+    masked = shield.mask(prompt)
+    if masked.warnings:
+        raise ShieldError("mask", masked.warnings)
+    restorer = shield.stream_restorer()
+    async for chunk in stream_model(masked.text):
+        if text := restorer.feed(chunk):
+            yield text
+    if text := restorer.finish():
+        yield text
+    # Now restorer.result().warnings lists any unknown placeholders.
+
+
+async def collect() -> str:
+    return "".join([text async for text in ask_streaming("Email jan.n@example.com.")])
+
+
+assert asyncio.run(collect()) == "Hi Jan Nowak, I wrote to jan.n@example.com."
+```
+
+Use a separate `Shield` for each conversation, also when several run at once. If
+threads or processes share one, give it an [`SQLiteVault`](#keeping-mappings-between-runs).
+
+## Message lists
+
+Mask the text of **every** message you send, including the system prompt, earlier
+replies, and tool results. One `Shield` gives a value the same placeholder in all of
+them:
+
+```python
+messages = [
+    {"role": "system", "content": "You help Jan Nowak with invoices."},
+    {"role": "user", "content": "Write to anna.k@example.com."},
+    {"role": "assistant", "content": "Done: I wrote to anna.k@example.com."},
+    {"role": "user", "content": "Thanks! Sign it from Jan Nowak."},
+]
+
+
+def mask_messages(messages: list[dict[str, str]]) -> list[dict[str, str]]:
+    safe = []
+    for message in messages:
+        masked = shield.mask(message["content"])
+        if masked.warnings:
+            raise ShieldError("mask", masked.warnings)
+        safe.append({**message, "content": masked.text})
+    return safe
+
+
+assert [message["content"] for message in mask_messages(messages)] == [
+    "You help [PERSON_1] with invoices.",
+    "Write to [EMAIL_2].",
+    "Done: I wrote to [EMAIL_2].",
+    "Thanks! Sign it from [PERSON_1].",
+]
+```
+
+Text can also be elsewhere in a request, such as tool definitions, tool arguments,
+and lists of content parts. Nothing masks what you do not pass to `mask()`. Images
+and files are not masked.
+
+## JSON and tool arguments
+
+Do not call `restore()` on JSON text. A restored value that contains a quote or a line
+break would make the JSON invalid. Parse it first, then restore each string:
+
+```python
+import json
+
+shield.add_entity('Ada "Q" Quill', "PERSON")
+masked = shield.mask('Invite Ada "Q" Quill.').text
+assert masked == "Invite [PERSON_2]."
+arguments = '{"to": "[PERSON_2]", "notify": ["[EMAIL_1]"], "days": 3}'  # from the model
+
+
+def restore_json(value):
+    if isinstance(value, str):
+        return shield.restore(value, tolerant=False).text
+    if isinstance(value, list):
+        return [restore_json(item) for item in value]
+    if isinstance(value, dict):
+        return {restore_json(key): restore_json(item) for key, item in value.items()}
+    return value
+
+
+assert restore_json(json.loads(arguments)) == {
+    "to": 'Ada "Q" Quill',
+    "notify": ["jan.n@example.com"],
+    "days": 3,
+}
+```
+
+`tolerant=False` restores only exact placeholders, which is safer for text a program
+will act on. To mask JSON, do the same in reverse: parse it, mask each string, and
+write it again. Values that are JSON numbers are not strings, so convert those that
+are private to strings first.
 
 ## Warnings
 
@@ -295,7 +433,7 @@ Registered entities (`add_entity`) are always detected, whichever detectors you 
 - **A backslash before a letter can read as an escape.** In the raw text of a JSON file, `\n`, `\r`, and `\t` are separators, so the value after them is found without that letter. An account written `CORP\nowak@example.com` in plain text looks the same: it becomes `CORP\n[EMAIL_1]`, which leaves the `n` visible and still restores exactly. Register such a name to mask it whole.
 - **A decimal comma can make a card number.** `7,4111111111111111` is masked after the comma, because CSV files write a card in the next column like that. A decimal with a comma whose digits pass every card check is masked too.
 - **Overlapping matches are masked as one placeholder.** With `"Anna Kowalska"` registered, `Owner: Anna Kowalska/anna.k@example.com` becomes `Owner: [EMAIL_1]`: the `/` makes `Kowalska/anna.k@example.com` an address that overlaps the name. The model sees one placeholder where there were two values, and a reply that uses it restores both. The name, seen alone later, gets a placeholder of its own.
-- **Names must be registered manually.** Nothing detects names automatically. Only the exact strings you register are masked, so `"Jan Nowak"` does not cover `"Nowak"`, `"JAN NOWAK"`, or inflected forms like `"Janem Nowakiem"`. Register each form you expect.
+- **Names are not detected by default.** Register them, or add a [`LocalNameDetector`](local-names.md) with a local spaCy model, which can miss or mislabel names. Only the exact strings you register are masked, so `"Jan Nowak"` does not cover `"Nowak"`, `"JAN NOWAK"`, or inflected forms like `"Janem Nowakiem"`. Register each form you expect.
 - **Values are matched exactly unless you opt in.** Without `normalize=True`, `(555) 123-4567` and `555-123-4567` get different placeholders, and so do `Jan.N@Example.com` and `jan.n@example.com`. With it, `restore()` writes the first spelling seen, so a reply can come back spelled differently from the prompt. Names, IPv4 addresses, and custom types are never normalized. Upper-case letters merge with their lower-case forms by Python's `str.lower()` (`I` with `i`, `Σ` with `σ`), and so do characters that Unicode treats as the same (NFC).
 - **The model must keep the brackets.** Rewritten forms like `[person 1]` are restored, but a placeholder without its brackets (`PERSON_1`, `(PERSON_1)`) is not.
 - **`MemoryVault` lives in memory and isn't thread-safe.** Its mappings last as long as the `Shield`. Use `SQLiteVault` to keep them between runs, or to share them between threads and processes. `MemoryVault` and `SQLiteVault` also remember, for the leak check, the spellings merged by `normalize=True` and the matches inside a merged placeholder; with a vault of your own, each `Shield` remembers them separately.

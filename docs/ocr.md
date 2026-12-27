@@ -6,7 +6,8 @@ then mask it with your existing rules. The source file remains unchanged.
 
 ## Setup
 
-From the checkout, install the optional dependencies with Python 3.11 or newer:
+From the checkout, install the optional dependencies with Python 3.11 or newer
+(or see [other ways to install](install.md)):
 
 ```bash
 python -m pip install '.[desktop,ocr]'

@@ -11,11 +11,44 @@ import shutil
 import socket
 import subprocess
 import tempfile
+import time
 from pathlib import Path
 
+from AppKit import NSRunningApplication
 from PIL import Image, ImageDraw, ImageFont
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
+
+
+def check_menu_bar(command: list[str], log: Path, **options: object) -> None:
+    """Start the menu-bar icon and fail if anything goes wrong on any thread.
+
+    An error on a background thread leaves the process running without its icon,
+    so an exit code is not enough: a healthy icon also writes nothing.
+    """
+    with log.open("wb") as output:
+        process = subprocess.Popen(
+            command, stdout=output, stderr=subprocess.STDOUT, **options
+        )
+        try:
+            deadline = time.monotonic() + 90
+            while True:
+                app = NSRunningApplication.runningApplicationWithProcessIdentifier_(
+                    process.pid
+                )
+                if app is not None and app.isFinishedLaunching():
+                    break
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("The menu-bar icon did not start.")
+                time.sleep(0.2)
+            time.sleep(8)  # the first status refresh
+            running = process.poll() is None
+        finally:
+            process.terminate()
+            process.wait(timeout=20)
+    text = log.read_text(encoding="utf-8", errors="replace").strip()
+    if text or not running:
+        raise RuntimeError(f"The menu-bar icon failed: {text or 'it exited'}")
 
 
 def main() -> None:
@@ -80,6 +113,17 @@ def main() -> None:
             if path.is_symlink():
                 assert path.resolve(strict=True).is_relative_to(app.resolve()), path
         checks.append("relocated_bundle_signature_and_internal_links")
+        for name in ("Veil", "veil-runtime"):
+            executable = str(app / "Contents/MacOS" / name)
+            signed = subprocess.run(
+                ["/usr/bin/codesign", "-d", "--entitlements", "-", "--xml", executable],
+                check=True,
+                capture_output=True,
+            )
+            assert plistlib.loads(signed.stdout) == {
+                "com.apple.security.device.audio-input": True
+            }
+        checks.append("microphone_entitlement_on_both_executables")
         assert "Mask personal data" in run("--help")
         assert not data.exists()
         checks.append("launch_without_system_python_or_checkout")
@@ -186,6 +230,13 @@ def main() -> None:
             )
             status = json.loads(run("status", "--service", "--json"))["service"]
             assert status["state"] == "running"
+            check_menu_bar(
+                [str(helper), "--data-dir", str(data), "tray"],
+                root / "menu-bar.log",
+                cwd=hostile,
+                env=environment,
+            )
+            checks.append("menu_bar_icon_starts_without_errors")
             run("restart")
             assert (
                 json.loads(run("status", "--service", "--json"))["service"]["state"]

@@ -29,7 +29,7 @@ Windows background service management is explicitly outside the current scope.
 - Run native Tk event-loop and tray checks on macOS/Linux/Windows, Python 3.14.
 
 CI uploads wheel/source distributions as `veil-distributions-from-*`. These are review
-artifacts, not a PyPI release. Download artifacts only from the intended commit's
+artifacts, not a release. Download artifacts only from the intended commit's
 successful run. Never include personal logs, credentials, vaults, or transcripts.
 
 ## External beta protocol — participants still needed
@@ -82,15 +82,30 @@ No participant testing has been claimed or performed by the automated suite.
 
 ### Candidate publication
 
-Build from the intended commit after its full CI succeeds. Publish the wheel,
-source distribution, beta pack ZIP, and SHA-256 checksums together as a GitHub
-prerelease. Run the pack's check using the installed wheel outside the checkout.
-The beta archive has an explicit file allowlist; never archive a working data
+1. Wait until the full CI succeeds on the intended commit.
+2. Push a tag that matches `__version__`, such as `v1.0.0rc1`. The
+   [release workflow](../.github/workflows/release.yml) builds the wheel, source
+   distribution, beta pack ZIP, and SHA-256 checksums, checks that the archives hold
+   only tracked files, tries the installed wheel, and attaches everything to a
+   **draft** GitHub release.
+3. Download the draft's files and run the pack's check using the installed wheel
+   outside the checkout.
+4. Write the release notes, then publish the draft by hand. The workflow refuses to
+   change a published release.
+
+Do not upload archives built by hand in a working folder; they can contain private
+files. The beta archive has an explicit file allowlist; never archive a working data
 directory, environment, generated feedback, or live-test recordings.
 
 Changing the client version recorded in the compatibility matrix requires an
 actual observed check with that version. A selected live smoke suite does not
 advance the full Claude request census or validate every model/feature.
+
+### Where Veil is published
+
+GitHub is the only channel. **Veil is not on PyPI**, so the name `veil-mask` is
+not reserved there and someone else could use it. Every install command in the docs and
+release notes must include the GitHub address, as in [the install guide](install.md).
 
 ## Stable contracts and upgrade policy
 
@@ -103,8 +118,7 @@ that every future client release works. Pre-1.0 changes remain possible.
 Follow [upgrade and rollback](upgrading.md). Prepare release notes, checksums,
 license/source distributions, an install command for each OS, and updated
 compatibility/detection results. Tag and publish only the exact verified commit;
-never rename a tag to silently replace an artifact. A registry publish workflow
-is not enabled by this preparation.
+never rename a tag to silently replace an artifact.
 
 ## Required human gates before 1.0
 

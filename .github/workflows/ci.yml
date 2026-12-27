@@ -43,9 +43,9 @@ jobs:
         with:
           python-version: "3.10"
       # The full-feature lock starts at 3.11 because fixed Pillow/filelock
-      # versions require it. Keep the dependency-free base and PDF supported.
+      # versions require it. Keep the base, Codex setup, and PDF supported.
       - run: uv venv --python 3.10
-      - run: uv pip install -e ".[pdf]" pytest tomlkit
+      - run: uv pip install -e ".[desktop,pdf]" pytest
       - run: uv pip check
       - run: .venv/bin/python -m pytest
         if: runner.os != 'Windows'
@@ -167,7 +167,12 @@ jobs:
       - name: Review page startup, recovery, and classification
         run: node --test tests/review_ui.test.cjs tests/preview_ui.test.cjs
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
-      - run: uv build
+      - name: Build beside private-looking files that must stay out
+        run: |
+          mkdir -p .claude .smok
+          echo "fictional private note" | tee .claude/notes.md .smok/session.json notes.txt
+          uv build
+          python3 packaging/check_archives.py
       - name: Build the allowlisted beta exercise pack
         run: uv run python benchmarks/beta_pack.py
       - uses: actions/upload-artifact@v4
@@ -366,7 +371,7 @@ jobs:
         shell: pwsh
         run: |
           $basePython = uv run python -c 'import sys; print(sys._base_executable)'
-          $wheel = (Get-ChildItem dist/veil-*.whl).FullName
+          $wheel = (Get-ChildItem dist/veil_mask-*.whl).FullName
           $pack = (Get-ChildItem dist/veil-*-beta.zip).FullName
           ./benchmarks/windows_standard_user.ps1 -Python $basePython -Wheel $wheel -BetaPack $pack -Output windows-standard-user-report.json
       - uses: actions/upload-artifact@v4

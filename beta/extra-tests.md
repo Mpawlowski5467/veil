@@ -70,7 +70,7 @@ relaunch the client.
 
 Open `example.env` locally. Its values are invented and do not work as credentials.
 
-| Example | Expected in 1.0.0rc1 |
+| Example | Expected result |
 | --- | --- |
 | `DATABASE_PASSWORD="orchard-demo-724"` | The quoted password is automatically masked. |
 | `ADMIN_PASSWORD=admin` | The bare, code-looking value can leave unchanged, even with review on. |
@@ -166,8 +166,10 @@ identify the auth method in your feedback without including account details.
 These change more than the basic CLI exercise. Try them only if they are part
 of what you want to test; **Not tried** is fine.
 
-- **Codex desktop:** follow the versioned
-  [desktop setup guide](../docs/openai-integration.md).
+- **Codex desktop:** follow the
+  [desktop setup guide](../docs/openai-integration.md), or
+  [its 0.6.0b2 version](https://github.com/Mpawlowski5467/veil/blob/v0.6.0b2/docs/openai-integration.md)
+  if you installed that beta.
   This pack already installed the wheel and desktop extra: skip its source-checkout
   `pip install '.[desktop]'` step. From `workspace/`, replace bare `veil` in its
   commands with `../.venv/bin/python -m veil --data-dir ../beta-data` on

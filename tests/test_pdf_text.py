@@ -200,7 +200,7 @@ def test_optional_dependency_error_is_actionable_without_creating_data(
     )
     output = capsys.readouterr()
     assert output.out == ""
-    assert "veil[pdf]" in output.err
+    assert "veil-mask[pdf]" in output.err
     assert not data.exists()
 
 

@@ -144,7 +144,7 @@ def installation(runtime: Path) -> str:
     import veil
 
     require(Path(veil.__file__).resolve().is_relative_to(runtime.resolve()))
-    version = importlib.metadata.version("veil")
+    version = importlib.metadata.version("veil-mask")
     require(version == veil.__version__)
     require(
         re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:(?:a|b|rc)[0-9]+)?", version)
@@ -231,6 +231,14 @@ def reject_shared_directory(root: Path, peer_sid: str) -> None:
     raise CheckError
 
 
+def peer_passed(signal: Path) -> bool:
+    """Read the runner's signal, which exists briefly before its text is written."""
+    try:
+        return signal.read_text(encoding="utf-8-sig").strip() == "pass"
+    except (FileNotFoundError, PermissionError):
+        return False
+
+
 def owner(args: argparse.Namespace, report: dict) -> None:
     """Exercise private storage, keeping SQLite sidecars live for the peer."""
     from veil import SQLiteVault, _windows
@@ -279,10 +287,9 @@ def owner(args: argparse.Namespace, report: dict) -> None:
         save_report(root, report)
         (root / "ready").write_text("ready", encoding="utf-8")
         deadline = time.monotonic() + 180
-        while not (root / "finish").exists():
+        while not peer_passed(root / "finish"):
             require(time.monotonic() < deadline)
             time.sleep(0.1)
-        require((root / "finish").read_text(encoding="utf-8-sig").strip() == "pass")
         require(child.read_text(encoding="utf-8") == "fictional-private-storage")
         require(standalone.read_text(encoding="utf-8") == "fictional-private-file")
         require(vault.get_value(placeholder) == "fictional@example.org")

@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from ._extras import extra_hint
 from .gateway.config import SettingsError
 from .runtime import command, run_worker, valid_text
 
@@ -88,7 +89,7 @@ def extract_ocr(path: Path, cancelled: threading.Event | None = None) -> OCRText
     if sys.platform == "darwin":
         required.append("Vision")
     if any(importlib.util.find_spec(name) is None for name in required):
-        raise SettingsError("Local OCR needs the optional 'veil[ocr]' extra.")
+        raise SettingsError(f"Local OCR needs {extra_hint('ocr')}")
     if sys.platform != "darwin" and shutil.which("tesseract") is None:
         raise SettingsError(_ERRORS["tesseract"])
     source = _source(path)

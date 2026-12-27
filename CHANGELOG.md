@@ -41,8 +41,9 @@
   Settings controls, and close diagnostics independently of the main window.
 - Initialize card geometry before first mapping to prevent blank preview fields
   when opening the page after startup.
-- Update vulnerable PDF/image/audio/runtime dependencies. Desktop, tray, OCR,
-  and voice extras now require Python 3.11; the base and PDF retain Python 3.10.
+- Update vulnerable PDF/image/audio/runtime dependencies. Tray, OCR, and
+  voice extras now require Python 3.11; the base, Codex setup, and PDF retain
+  Python 3.10.
 - Record exact source provenance and consistent candidate/build versions in
   Mac artifacts; reject mismatched installed wheels before packaging.
 
@@ -82,6 +83,29 @@
   reinstall evidence, and a drag-to-Applications disk-image recipe. The local
   candidate is ad-hoc signed; public signing/notarization and human release
   gates remain open. See [candidate evidence](docs/release-candidate.md).
+
+### Packaging
+
+- **The package is now named `veil-mask`**, because `veil` on PyPI belongs to another
+  project. `import veil` and the `veil` command are unchanged. Uninstall an older
+  `veil` before installing it in the same environment; see the
+  [install guide](docs/install.md#replace-a-version-named-veil).
+- Source archives hold only the package and its documents. Building in a working
+  folder used to pack untracked private files too. CI now compares both archives
+  with the files in Git.
+- Install the `desktop` extra on Python 3.10 again, so `veil setup codex` works there.
+  The install guide lists the Python versions each extra supports.
+- Install smaller icons, which cuts the wheel from 1.5 MB to 0.5 MB.
+- Make the README's links and images work on a package index, and link to the source,
+  documentation, changelog, and issues.
+- Add tested Python examples for async calls, streams, message lists, and JSON, and
+  declare the types of `ShieldError.stage` and `ShieldError.warnings`.
+- Build release files from a version tag and attach them to a draft release.
+- Install from GitHub: Veil is not on PyPI. The install guide gives the commands,
+  including how to update, and messages about a missing extra link to it.
+- Start the menu-bar icon in the Mac app's build test, and sign the app with the
+  microphone entitlement that a Developer ID build needs.
+- Point beta testers to the published 0.6.0b2, since the candidate is not public.
 
 ### Desktop presentation and stability
 

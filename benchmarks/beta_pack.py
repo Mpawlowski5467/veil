@@ -37,6 +37,7 @@ def _content(source: str) -> str:
             "providers.md",
             "background-gateway.md",
             "verification.md",
+            "install.md",
         ):
             content = content.replace(f"({guide})", f"({_SOURCE_DOCS}docs/{guide})")
         for anchor in (
@@ -46,6 +47,8 @@ def _content(source: str) -> str:
             content = content.replace(
                 f"(../README.md#{anchor})", f"({_SOURCE_DOCS}README.md#{anchor})"
             )
+    elif source == "docs/upgrading.md":
+        content = content.replace("(install.md#", f"({_SOURCE_DOCS}docs/install.md#")
     return content
 
 

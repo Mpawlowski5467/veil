@@ -12,6 +12,7 @@ import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
+from ._extras import extra_hint
 from .gateway.config import SettingsError, prepare_data_dir
 from .runtime import CancelledError
 
@@ -42,9 +43,7 @@ _FILES = {
 def require_voice() -> None:
     """Keep the base package independent of audio and model runtimes."""
     if any(importlib.util.find_spec(name) is None for name in ("faster_whisper", "av")):
-        raise SettingsError(
-            "Local voice support needs the optional 'veil[voice]' extra."
-        )
+        raise SettingsError(f"Local voice support needs {extra_hint('voice')}")
 
 
 def model_path(data_dir: Path) -> Path:

@@ -4,6 +4,8 @@ Local name recognition is in the 1.0 plan and source checkout. It is disabled by
 default and requires an extra plus a trusted local spaCy NER pipeline. The base
 library remains dependency-free and does not import spaCy when recognition is off.
 
+From the checkout (or see [other ways to install](install.md)):
+
 ```bash
 python -m pip install '.[names]'
 veil names enable --model /absolute/path/to/local/pipeline

@@ -7,6 +7,8 @@ unchanged.
 
 ## Desktop preview
 
+From the checkout (or see [other ways to install](install.md)):
+
 ```bash
 python -m pip install '.[desktop,pdf]'
 veil desktop

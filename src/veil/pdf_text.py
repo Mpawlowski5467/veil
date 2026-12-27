@@ -16,6 +16,7 @@ import threading
 from dataclasses import dataclass
 from pathlib import Path
 
+from ._extras import extra_hint
 from .gateway.config import SettingsError
 from .runtime import command, run_worker, valid_text
 
@@ -83,7 +84,7 @@ def _source(path: Path) -> bytes:
 def extract_pdf(path: Path, cancelled: threading.Event | None = None) -> PDFText:
     """Extract bounded text in a disposable worker; never log document contents."""
     if importlib.util.find_spec("pypdf") is None:
-        raise SettingsError("PDF import needs the optional 'veil[pdf]' extra.")
+        raise SettingsError(f"PDF import needs {extra_hint('pdf')}")
     source = _source(path)
     try:
         result = run_worker(command("pdf"), source, TIMEOUT, cancelled=cancelled)
