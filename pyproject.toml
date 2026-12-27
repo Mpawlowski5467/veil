@@ -1,12 +1,11 @@
 [build-system]
-requires = ["hatchling>=1.27"]
+requires = ["hatchling>=1.27", "hatch-fancy-pypi-readme>=24.1"]
 build-backend = "hatchling.build"
 
 [project]
-name = "veil"
-dynamic = ["version"]
+name = "veil-mask"
+dynamic = ["version", "readme"]
 description = "Reversible PII masking for LLM calls: mask before the prompt, restore after the reply."
-readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
 requires-python = ">=3.10"
@@ -30,17 +29,32 @@ classifiers = [
 dependencies = []
 
 [project.optional-dependencies]
-desktop = ["tomlkit>=0.13.3,<1", "Pillow>=10,<13"]
-pdf = ["pypdf>=6.20.1,<7"]
+# Codex setup uses this extra on Python 3.10 too. Fixed Pillow releases need 3.11,
+# and the window works without Pillow.
+desktop = ["tomlkit>=0.13.3,<1", "Pillow>=13,<14; python_version >= '3.11'"]
+pdf = ["pypdf>=6.21.4,<7"]
 ocr = [
-    "pypdf>=6.20.1,<7",
+    "pypdf>=6.21.4,<7",
     "pypdfium2>=5.14,<6",
-    "Pillow>=10,<13",
+    "Pillow>=13,<14",
     "pyobjc-framework-Vision>=11,<13; sys_platform == 'darwin'",
 ]
-tray = ["tomlkit>=0.13.3,<1", "pystray>=0.19.5,<1", "Pillow>=10,<13"]
-names = ["spacy>=3.8,<4"]
-voice = ["faster-whisper>=1.2.1,<2", "sounddevice>=0.5.3,<1"]
+tray = ["tomlkit>=0.13.3,<1", "pystray>=0.19.5,<1", "Pillow>=13,<14"]
+names = ["spacy>=3.8,<4", "certifi>=2026.10.18", "setuptools>=84.1.0"]
+voice = [
+    "faster-whisper>=1.2.1,<2",
+    "sounddevice>=0.5.3,<1",
+    "filelock>=4.2.1,<5",
+    "certifi>=2026.10.18",
+    "av>=18.1.1,<19; python_version < '3.12'",
+    "av>=19.0.2,<20; python_version >= '3.12'",
+]
+
+[project.urls]
+Homepage = "https://github.com/Mpawlowski5467/veil"
+Documentation = "https://github.com/Mpawlowski5467/veil/tree/main/docs"
+Changelog = "https://github.com/Mpawlowski5467/veil/blob/main/CHANGELOG.md"
+Issues = "https://github.com/Mpawlowski5467/veil/issues"
 
 [project.scripts]
 veil = "veil.cli:main"
@@ -56,6 +70,35 @@ dev = [
 
 [tool.hatch.version]
 path = "src/veil/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+# The import name and the command stay `veil`; that name is taken on PyPI.
+packages = ["src/veil"]
+
+[tool.hatch.build.targets.sdist]
+# List what ships. A working folder also holds private notes and tool data that
+# .gitignore does not name; packaging/check_archives.py checks the result.
+only-include = ["src/veil", "CHANGELOG.md", "LICENSE", "README.md", "pyproject.toml"]
+
+[tool.hatch.metadata.hooks.fancy-pypi-readme]
+# The package page has no repository around it, so relative links and images
+# must point at the files of the released version.
+content-type = "text/markdown"
+fragments = [{ path = "README.md" }]
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(!\[[^\]]*\]\(|src=")(?!https?:)([^)"]+)'
+replacement = '\1https://raw.githubusercontent.com/Mpawlowski5467/veil/v$HFPR_VERSION/\2'
+
+[[tool.hatch.metadata.hooks.fancy-pypi-readme.substitutions]]
+pattern = '(\]\(|href=")(?!https?:|#)([^)"]+)'
+replacement = '\1https://github.com/Mpawlowski5467/veil/blob/v$HFPR_VERSION/\2'
+
+[tool.uv]
+# The all-extras development lock requires patched image/audio dependencies;
+# onnxruntime does not yet publish Python 3.15 wheels.
+# Published base, pdf, and names installs still support Python 3.10 with pip.
+environments = ["python_version >= '3.11' and python_version < '3.15'"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests", "src"]

@@ -1,6 +1,12 @@
 # Developing Veil
 
-Run these commands from the repository root with Python 3.10 or newer and `uv`.
+Run these commands from the repository root with Python 3.11 or newer and `uv`.
+The full-feature lock starts at 3.11: fixed Pillow and filelock releases no
+longer support 3.10. The dependency-free base, Codex setup, and PDF extra retain
+Python 3.10 support and have separate installed-package CI checks on all three
+platforms. On 3.10 the `desktop` extra leaves Pillow out. Tray, OCR, and voice extras
+require Python 3.11 or newer; installing them on 3.10 fails dependency resolution
+instead of selecting vulnerable releases.
 
 ## Setup and local checks
 
@@ -8,7 +14,7 @@ Provider contracts never need an account or key. After normal setup, install the
 SDK test versions with `uv pip install openai==3.31.0 anthropic==1.15.0`, then run
 `VEIL_PROVIDER_SDKS=1 uv run --no-sync pytest tests/test_provider_sdks.py tests/test_chat_gateway.py`.
 They send fictional credentials and text only to loopback fake providers. The
-dedicated CI job repeats these contracts on macOS/Linux/Windows, Python 3.10/3.14;
+dedicated CI job repeats these contracts on macOS/Linux/Windows, Python 3.11/3.14;
 the job definition is not evidence of a completed hosted run.
 
 ```bash
@@ -19,6 +25,11 @@ uv run ruff format --check .
 uv run mypy --strict src
 uv run pyright src
 ```
+
+To build the wheel and source archive, run `uv build`, then
+`python packaging/check_archives.py`. It fails if an archive holds a file that Git does
+not track or misses a package file. The [release checklist](release-checklist.md)
+covers releases, which are built by a workflow and not by hand.
 
 The test command excludes live provider tests. It covers the README and Python
 guide examples, masking and restoration, streaming, overlaps, gateway requests

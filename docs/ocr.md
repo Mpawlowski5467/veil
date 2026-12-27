@@ -6,7 +6,8 @@ then mask it with your existing rules. The source file remains unchanged.
 
 ## Setup
 
-From the checkout, install the optional dependencies:
+From the checkout, install the optional dependencies with Python 3.11 or newer
+(or see [other ways to install](install.md)):
 
 ```bash
 python -m pip install '.[desktop,ocr]'
@@ -28,7 +29,8 @@ does not import Pillow, PDFium, pypdf, or Vision.
 Open **Masking preview → Import file… → Scan PDF or image…** and select a local file. The logo
 loader runs while recognition happens in a disposable process. All PDF pages
 are rendered, so a selectable header does not hide scanned content underneath.
-Image orientation metadata is applied; transparency is composited on white.
+Image orientation metadata is applied when it can be read; transparency is
+composited on white.
 
 Correct misread text in **Your original text**, then choose **Preview masking**.
 OCR can miss whole regions or alter names, email addresses, numbers, and secrets.

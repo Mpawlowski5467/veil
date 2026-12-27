@@ -7,6 +7,7 @@ test_claude_live.py.
 import http.client
 import http.server
 import json
+import shlex
 import subprocess
 import sys
 import threading
@@ -228,8 +229,12 @@ class TestSettings:
     def test_command_quotes_paths(self, tmp_path):
         spaced = tmp_path / "a b"
         command = harness.hook_command(spaced / "r.json", spaced / "l.jsonl")
-        assert f"'{spaced}/r.json'" in command
-        assert str(harness.PROBE_HOOK) in command
+        assert shlex.split(command) == [
+            sys.executable,
+            str(harness.PROBE_HOOK),
+            str(spaced / "r.json"),
+            str(spaced / "l.jsonl"),
+        ]
 
     def test_environment_is_clean(self, monkeypatch):
         monkeypatch.setenv("CLAUDECODE", "1")

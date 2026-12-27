@@ -110,10 +110,10 @@ def _listed(problems: Sequence[tuple[str, str, int]]) -> str:
 def in_conversation(problems: Sequence[tuple[str, str, int]]) -> bool:
     """Whether every problem is in the conversation's messages.
 
-    Only then can ``/rewind`` help: the rest (tools, system prompt, settings)
-    is sent with every request.
+    Only then can ``/rewind`` or a new conversation help: the rest (tools,
+    system prompt, settings) is sent with every request.
     """
-    return all(path.startswith("messages[") for path, _, _ in problems)
+    return all(path.startswith(("messages[", "input[")) for path, _, _ in problems)
 
 
 def refusal_message(
@@ -125,8 +125,8 @@ def refusal_message(
     """The one-line message for a request that couldn't be masked.
 
     The advice comes first: Claude Code shows the start of a long message.
-    Without ``claude`` (another client, such as Codex), there is no advice
-    about Claude Code's versions or its /rewind.
+    Without ``claude`` (another client, such as Codex), the advice names
+    neither Claude Code's versions nor its /rewind.
     """
     parts = [f"{APP}: can't mask this request, so nothing was sent."]
     if claude:
@@ -138,6 +138,15 @@ def refusal_message(
             )
         else:
             parts.append("It is part of every request, so /rewind won't help.")
+    elif in_conversation(problems):
+        parts.append(
+            "If it happens on every prompt, it is in the conversation: start a new one."
+        )
+    else:
+        parts.append(
+            "It is part of every request: turn off the setting or feature of your "
+            "client that adds it."
+        )
     parts.append(f"Not handled: {_listed(problems)}")
     return " ".join(" ".join(parts).split())
 

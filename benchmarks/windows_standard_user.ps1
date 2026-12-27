@@ -163,6 +163,7 @@ try {
     if ($outsiderProcess.ExitCode -ne 0 -or $report.outsider.state -ne 'pass') {
         throw 'The cross-account isolation probe failed.'
     }
+    $report.stage = 'owner_completion'
     Set-Content -LiteralPath (Join-Path $ownerWork 'finish') -Value 'pass' -Encoding utf8
     if (-not $ownerProcess.WaitForExit(60000)) { throw 'Owner completion timed out.' }
     $report.owner = Read-ExerciseReport $ownerWork

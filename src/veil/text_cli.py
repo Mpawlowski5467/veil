@@ -12,11 +12,24 @@ from typing import TYPE_CHECKING
 from . import MaskResult, RestoreResult
 from .gateway import git_identity, load_settings, open_sessions, prepare_data_dir
 from .gateway.config import SettingsError
+from .masker import PLACEHOLDER_LIKE
 
 if TYPE_CHECKING:
     from .ocr import OCRText
     from .pdf_text import PDFText
     from .voice import VoiceText
+
+
+PLACEHOLDER_LIKE_HELP = (
+    "The text already contains a label that looks like a placeholder, such as "
+    "[FIG_2], so it could not be restored reliably. Reword that label, or start "
+    "from the original text if this was masked before."
+)
+
+
+def only_placeholder_like(warnings: list[str]) -> bool:
+    """Whether labels in the input are the only problem, and not a possible leak."""
+    return bool(warnings) and all(w.startswith(PLACEHOLDER_LIKE) for w in warnings)
 
 
 def _clipboard_command(*, write: bool) -> list[str]:
@@ -197,6 +210,8 @@ def run_text(
         else:
             raise SettingsError("unknown text operation")
         if result.warnings:
+            if only_placeholder_like(result.warnings):
+                raise SettingsError(f"{PLACEHOLDER_LIKE_HELP} No output written.")
             raise SettingsError(
                 f"{operation} reported {len(result.warnings)} warning(s); "
                 "no output written. Check the session and registered values."

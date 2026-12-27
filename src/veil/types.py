@@ -29,8 +29,8 @@ class ShieldError(Exception):
         # Passing both to Exception keeps the error picklable (for process
         # pools) and copyable.
         super().__init__(stage, list(warnings))
-        self.stage = stage
-        self.warnings = list(warnings)
+        self.stage: str = stage
+        self.warnings: list[str] = list(warnings)
 
     def __str__(self) -> str:
         """Describe the stage that warned and its warnings."""

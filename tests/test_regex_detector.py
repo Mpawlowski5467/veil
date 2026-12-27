@@ -720,11 +720,25 @@ class TestCreditCardSeparatorsAndDecimals:
             "print(6/11)  # 0.5454545454545454",
             '{"score": 0.3888888888888889, "loss": 0.35714285714285715}',
             "epoch 3 acc=0.5240722607865779",
-            "x = 1,5454545454545454",
         ],
     )
     def test_decimal_digits_are_not_a_card(self, detector, text):
         assert values(detector, text, "CREDIT_CARD") == []
+
+    @pytest.mark.parametrize(
+        "text",
+        [
+            "id,card,status\n7,{card},ok",
+            "2026-01-02,{card}",
+            "[1,{card}]",
+            "1,2,{card},3",
+            # A decimal comma looks the same: masking it is the safer mistake.
+            "x = 1,{card}",
+        ],
+    )
+    @pytest.mark.parametrize("card", ["4111111111111111", "4111 1111 1111 1111"])
+    def test_a_card_after_a_numeric_column(self, detector, text, card):
+        assert values(detector, text.format(card=card), "CREDIT_CARD") == [card]
 
 
 class TestIBAN:

@@ -1,0 +1,82 @@
+name: Release files
+
+# Pushing a version tag builds and checks the files, then attaches them to a draft
+# release. Nobody else can see a draft; publishing it stays a manual step.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+jobs:
+  build:
+    name: Build and check the files
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Check that the tag matches the version
+        run: |
+          version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/veil/__init__.py)
+          if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME does not match version $version."
+            exit 1
+          fi
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7  # v10.2.0
+        with:
+          python-version: "3.14"
+      - run: uv build
+      - name: Check that the archives hold only tracked files
+        run: python3 packaging/check_archives.py
+      - name: Install the wheel in a clean environment and use it
+        run: uv run python benchmarks/wheel_smoke.py
+      - run: uv run python benchmarks/beta_pack.py
+      - name: Write the checksums
+        working-directory: dist
+        run: |
+          sha256sum -- *.whl *.tar.gz *.zip > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-files
+          path: |
+            dist/*.whl
+            dist/*.tar.gz
+            dist/*.zip
+            dist/SHA256SUMS
+          if-no-files-found: error
+
+  draft:
+    name: Attach the files to a draft release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-files
+          path: files
+      - name: Create or update the draft, never a published release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          (cd files && sha256sum --check --strict SHA256SUMS)
+          tag=$GITHUB_REF_NAME
+          if draft=$(gh release view "$tag" --json isDraft --jq .isDraft 2>/dev/null); then
+            if [ "$draft" != true ]; then
+              echo "::error::$tag is already published. Use a new version number."
+              exit 1
+            fi
+            gh release upload "$tag" files/* --clobber
+          else
+            options=()
+            case $tag in *a[0-9]* | *b[0-9]* | *rc[0-9]*) options=(--prerelease) ;; esac
+            gh release create "$tag" files/* --draft --verify-tag "${options[@]}" \
+              --title "Veil ${tag#v}" \
+              --notes "Write the release notes before publishing."
+          fi

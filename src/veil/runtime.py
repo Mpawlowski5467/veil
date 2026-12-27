@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import importlib
+import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Literal
 
@@ -45,6 +47,57 @@ def command(target: Target, *arguments: str) -> list[str]:
         f"from {module} import {function}; sys.exit({function}())"
     )
     return [sys.executable, "-I", "-c", code, *arguments]
+
+
+class CancelledError(SettingsError):
+    """The user stopped the work; nothing was imported or changed."""
+
+
+def run_worker(
+    arguments: list[str],
+    source: bytes,
+    timeout: float,
+    *,
+    cancelled: threading.Event | None = None,
+    env: dict[str, str] | None = None,
+) -> subprocess.CompletedProcess[bytes]:
+    """Run one disposable worker, and never leave it running after returning."""
+    process = subprocess.Popen(
+        arguments,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    finished = threading.Event()
+
+    def watch(cancelled: threading.Event) -> None:
+        while not finished.wait(0.1):
+            if cancelled.is_set():
+                process.kill()
+                return
+
+    # Leaving the block closes the pipes and collects the exit status.
+    with process:
+        try:
+            if cancelled is not None:
+                threading.Thread(target=watch, args=(cancelled,), daemon=True).start()
+            # Wait only once. Up to Python 3.12, waiting again after a timeout
+            # drops any input the worker has not read yet.
+            output, errors = process.communicate(source, timeout=timeout)
+        except BaseException:
+            process.kill()
+            raise
+        finally:
+            finished.set()
+    if cancelled is not None and cancelled.is_set():
+        raise CancelledError("Cancelled.")
+    return subprocess.CompletedProcess(arguments, process.returncode, output, errors)
+
+
+def valid_text(text: str) -> str:
+    """Replace half characters, which a window or UTF-8 output cannot show."""
+    return text.encode("utf-16", "surrogatepass").decode("utf-16", "replace")
 
 
 def main() -> int:

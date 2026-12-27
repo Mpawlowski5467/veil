@@ -47,6 +47,14 @@ _ROOT_KEYS = {
     *_NUMBER_FIELDS,
     *_STRING_FIELDS,
 }
+# Settings with a default, which null stands for.
+_OPTIONAL_KEYS = (_BOOLEAN_FIELDS | _NUMBER_FIELDS | _STRING_FIELDS) - {"model"} | {
+    "tools",
+    "tool_choice",
+    "reasoning",
+    "text",
+    "include",
+}
 _IDENTIFIER = re.compile(r"[A-Za-z0-9_.:/-]{1,256}\Z")
 
 
@@ -64,6 +72,11 @@ def _object(value: Any, path: str, keys: set[str]) -> dict[str, Any]:
             f"{path}.{_key(sorted(extra)[0])}", "unknown field"
         )
     return value
+
+
+def _set(config: dict[str, Any]) -> dict[str, Any]:
+    """The settings of ``config`` that aren't null, which means the default."""
+    return {name: value for name, value in config.items() if value is not None}
 
 
 def _identifier(value: Any, path: str) -> str:
@@ -101,6 +114,8 @@ class ResponsesRequestMasker(RequestMasker):
         try:
             _object(body, "$", _ROOT_KEYS)
             for key, value in body.items():
+                if value is None and key in _OPTIONAL_KEYS:
+                    continue  # some clients send every setting they leave alone
                 out[key] = self._field(key, value)
             if "input" not in out:
                 raise UnsupportedRequestError("input", "required")
@@ -193,7 +208,7 @@ class ResponsesRequestMasker(RequestMasker):
                 # Codex 0.156.1 sends this with a stateless history replay.
                 "context": {"all_turns"},
             }
-            config = _object(value, key, set(choices))
+            config = _set(_object(value, key, set(choices)))
             for name, item in config.items():
                 if not isinstance(item, str) or item not in choices[name]:
                     raise UnsupportedRequestError(
@@ -201,7 +216,7 @@ class ResponsesRequestMasker(RequestMasker):
                     )
             return dict(config)
         if key == "text":
-            config = _object(value, key, {"format", "verbosity"})
+            config = _set(_object(value, key, {"format", "verbosity"}))
             if "verbosity" in config:
                 _identifier(config["verbosity"], "text.verbosity")
             if "format" in config:

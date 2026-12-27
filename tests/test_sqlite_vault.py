@@ -13,7 +13,7 @@ from datetime import timedelta
 import pytest
 
 import veil.vault.sqlite as sqlite_module
-from veil import MemoryVault, Shield, ShieldError, SQLiteVault
+from veil import MemoryVault, Shield, ShieldError, SQLiteVault, _windows
 
 SRC = os.path.dirname(os.path.dirname(os.path.dirname(sqlite_module.__file__)))
 
@@ -139,6 +139,20 @@ class TestSessions:
         monkeypatch.setattr(sqlite_module.time, "time", lambda: now)
         with open_vault(path, "chat") as vault:  # opened again: used now
             assert vault.purge(timedelta(days=30)) == 0
+
+    def test_touch_keeps_existing_mappings_without_allocating_new_ones(
+        self, path, monkeypatch
+    ):
+        now = time.time()
+        with open_vault(path, "active") as active, open_vault(path, "stale") as stale:
+            active.get_or_create("jan.n@example.com", "EMAIL")
+            stale.get_or_create("anna.k@example.com", "EMAIL")
+            monkeypatch.setattr(sqlite_module.time, "time", lambda: now + 2 * 86400)
+            active.touch()
+            assert stale.purge(timedelta(days=1)) == 1
+            assert active.items() == [("[EMAIL_1]", "jan.n@example.com")]
+            assert stale.items() == []
+            assert active.get_or_create("next@example.com", "EMAIL") == "[EMAIL_2]"
 
 
 class TestSharing:
@@ -528,6 +542,10 @@ class TestValidation:
                 vault.purge(30)
 
     def test_newer_layout_is_refused_before_anything_changes(self, path):
+        if os.name == "nt":
+            _windows.create_private(path)
+        else:
+            path.touch(mode=0o600)
         with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute(
                 "CREATE TABLE vault_meta (key TEXT PRIMARY KEY, value INTEGER)"

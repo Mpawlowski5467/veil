@@ -10,6 +10,7 @@ import threading
 import wave
 from typing import Any
 
+from ._extras import extra_hint
 from .gateway.config import SettingsError
 from .voice import MAX_SECONDS, SAMPLE_RATE
 
@@ -53,7 +54,7 @@ class MicrophoneRecording:
                 raise
             raise SettingsError(
                 "Could not open the microphone. Check microphone permission, "
-                "the input device, and the optional 'veil[voice]' extra."
+                f"the input device, and {extra_hint('voice')}"
             ) from None
 
     @property

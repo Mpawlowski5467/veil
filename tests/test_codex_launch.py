@@ -1,19 +1,19 @@
 """Managed Codex routing and private configuration generation."""
 
 import json
+import os
 import stat
 from urllib.parse import urlsplit
 
 import pytest
 
-from veil import Shield, cli, codex
-from veil.gateway import Gateway, Sessions
+from veil import Shield, _windows, cli, codex
+from veil.gateway import Gateway, Sessions, prepare_data_dir
 
 
 @pytest.fixture
 def data_dir(tmp_path):
-    directory = tmp_path / "veil"
-    directory.mkdir(mode=0o700)
+    directory = prepare_data_dir(tmp_path / "veil")
     (directory / "config.json").write_text('{"identity":false}')
     return directory
 
@@ -65,6 +65,15 @@ def test_launcher_pins_the_provider_and_keeps_secret_out_of_argv(
         ["--remote", "ws://elsewhere"],
         ["exec", "--enable", "apps"],
         ["--model", "gpt-6-sol", "app"],
+        ["--model=app", "cloud"],
+        ["-mapp", "cloud"],
+        ["--cd", "queue", "app"],
+        ["exec", "hello", "--config", 'model_provider="openai"'],
+        ["exec", "--model", "--config", 'model_provider="openai"'],
+        ["-hcmodel_provider=openai"],
+        ["exec", "-Vpwork"],
+        ["debug", "app-server"],
+        ["sandbox", "macos", "codex"],
         ["cloud"],
     ],
 )
@@ -74,6 +83,34 @@ def test_bypass_options_never_start_a_child(data_dir, monkeypatch, args):
 
     monkeypatch.setattr(cli, "_run_child", child)
     assert codex.run_codex(args, data_dir=data_dir, codex="fake-codex") == 2
+
+
+@pytest.mark.parametrize(
+    "args",
+    [
+        ["exec", "app"],
+        ["exec", "--output-last-message", "queue", "hello"],
+        ["exec", "resume", "queue", "app"],
+        ["--cd", "app", "exec", "hello"],
+        ["-Cqueue", "exec", "hello"],
+        ["--model", "cloud", "exec", "hello"],
+        ["-mcloud", "exec", "hello"],
+        ["--", "app"],
+        ["exec", "--", "--profile"],
+    ],
+)
+def test_prompt_and_file_operands_reach_the_managed_client(data_dir, monkeypatch, args):
+    seen = []
+
+    def child(command, env, cwd):
+        seen.append(command)
+        assert 'model_provider="veil"' in command
+        assert command[-len(args) :] == args
+        return 17
+
+    monkeypatch.setattr(cli, "_run_child", child)
+    assert codex.run_codex(args, data_dir=data_dir, codex="fake-codex") == 17
+    assert len(seen) == 1
 
 
 def test_missing_api_key_does_not_start(data_dir, monkeypatch):
@@ -123,7 +160,10 @@ def test_desktop_configuration_is_private_and_uses_selected_auth(data_dir):
         assert "requires_openai_auth = true" in text
         assert "env_key" not in text
         assert gateway.secret in text
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
+        if os.name == "nt":
+            _windows.check_private(path)
+        else:
+            assert stat.S_IMODE(path.stat().st_mode) == 0o600
         # Refreshing the fragment does not append duplicate tables.
         codex.write_configuration(gateway, data_dir)
         assert path.read_text() == text

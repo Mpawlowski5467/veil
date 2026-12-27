@@ -2,6 +2,74 @@
 
 ## Unreleased
 
+### Leaks, false masks, and long sessions
+
+- **Security:** mask values that follow an escaped line break or tab in the raw
+  text of a JSON file, at any depth of nesting. Phone numbers, SSNs, cards,
+  IBANs, and keys there were sent unmasked, and so were passwords in fields,
+  headers, cookies, command options, and escaped quotes on later lines of a
+  string. An email address there was stored with a stray `n` and restored wrong,
+  and `Shield.mask` missed registered names without a warning.
+- **Security:** mask values after terminal color codes and percent escapes such
+  as `%20`, and card numbers after a numeric CSV column (`7,4111…`).
+- **Security:** apply credential field names in request fields and block types
+  the Claude gateway has no rule for. The `authorization_token` of an entry in
+  `mcp_servers` still reaches the API, which signs in with it.
+- Leave program code after a credential name alone, such as
+  `if not password: return None` and `token = result`. Its words were stored as
+  secrets and replaced through the whole conversation. Uncertain values stay
+  masked. See [coding secrets](docs/coding-secrets.md#unreleased-program-code).
+- Keep long conversations fast: with 2,000 known values, checking the history
+  takes about 0.07 s a turn instead of 2.2 s.
+- OpenAI gateway: pass on the reason when a reply fails or reaches a limit after
+  output has started, accept `null` settings, and say how to recover when a
+  field is refused.
+- Match a registered name of one or two letters only as a whole word when
+  checking tool calls, so `Li` no longer blocks a search for "Library".
+
+### Review fixes and native desktop refinement
+
+- Mask multiline JSON secrets and indented quoted YAML secrets, including
+  escaped keys and values, before requests reach a provider.
+- Refresh active gateway sessions once per request so retention cleanup keeps
+  restoration mappings and replay history that are still in use.
+- Reject malformed or oversized gateway readiness proofs without crashing
+  diagnostics, and distinguish Codex subcommands from prompt/file arguments.
+- Refine the desktop with native macOS controls, a compact sidebar, quieter
+  colors, simpler status and settings summaries, and responsive preview panes.
+- Keep masked output and diagnostics reachable by keyboard, reveal focused
+  Settings controls, and close diagnostics independently of the main window.
+- Initialize card geometry before first mapping to prevent blank preview fields
+  when opening the page after startup.
+- Update vulnerable PDF/image/audio/runtime dependencies. Tray, OCR, and
+  voice extras now require Python 3.11; the base, Codex setup, and PDF retain
+  Python 3.10.
+- Record exact source provenance and consistent candidate/build versions in
+  Mac artifacts; reject mismatched installed wheels before packaging.
+
+### Desktop app fixes
+
+- Fix page shortcuts on macOS and clicks with NumLock on, trackpad and wheel
+  scrolling, Select All, Return in the private-value field, and a button and
+  footer line that were cut off.
+- Cancel an import, transcription, model download, or diagnostics run. Gateway
+  and login-startup controls now work while one runs, and closing the window
+  ends it. Workers no longer keep running after an interruption.
+- Show why the gateway stopped or login startup is unknown, name a settings file
+  that cannot be read, and say when a restart is needed to apply saved settings.
+- Repair a damaged or incomplete voice model from Settings or `veil voice setup`,
+  only when its folder holds nothing else. Show download progress, let slow
+  connections finish, and point to the microphone when a recording is silent.
+- Read PDFs with small errors and say that text may be missing, and accept images
+  whose photo metadata is unreadable. Bad characters in imported text no longer
+  stop the window from responding.
+- Say when a label such as `[FIG_2]` is what stops `veil mask` or a preview.
+- Ask before an example, import, or recording replaces typed text, and keep a
+  private value in its field until it is saved.
+- Keep a menu-bar error visible until an action succeeds or the gateway changes,
+  bring the open controls window forward instead of opening another, and update
+  the macOS icon on the main thread.
+
 ### 1.0.0rc1 — feature freeze and local macOS candidate
 
 - Freeze the existing desktop, startup, name recognition, PDF, OCR, local voice,
@@ -15,6 +83,29 @@
   reinstall evidence, and a drag-to-Applications disk-image recipe. The local
   candidate is ad-hoc signed; public signing/notarization and human release
   gates remain open. See [candidate evidence](docs/release-candidate.md).
+
+### Packaging
+
+- **The package is now named `veil-mask`**, because `veil` on PyPI belongs to another
+  project. `import veil` and the `veil` command are unchanged. Uninstall an older
+  `veil` before installing it in the same environment; see the
+  [install guide](docs/install.md#replace-a-version-named-veil).
+- Source archives hold only the package and its documents. Building in a working
+  folder used to pack untracked private files too. CI now compares both archives
+  with the files in Git.
+- Install the `desktop` extra on Python 3.10 again, so `veil setup codex` works there.
+  The install guide lists the Python versions each extra supports.
+- Install smaller icons, which cuts the wheel from 1.5 MB to 0.5 MB.
+- Make the README's links and images work on a package index, and link to the source,
+  documentation, changelog, and issues.
+- Add tested Python examples for async calls, streams, message lists, and JSON, and
+  declare the types of `ShieldError.stage` and `ShieldError.warnings`.
+- Build release files from a version tag and attach them to a draft release.
+- Install from GitHub: Veil is not on PyPI. The install guide gives the commands,
+  including how to update, and messages about a missing extra link to it.
+- Start the menu-bar icon in the Mac app's build test, and sign the app with the
+  microphone entitlement that a Developer ID build needs.
+- Point beta testers to the published 0.6.0b2, since the candidate is not public.
 
 ### Desktop presentation and stability
 

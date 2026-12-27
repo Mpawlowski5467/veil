@@ -7,6 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .._extras import extra_hint
 from ..types import Span
 
 NAME_TYPES = {"PERSON", "ORGANIZATION", "LOCATION"}
@@ -36,7 +37,7 @@ class LocalNameDetector:
             spacy = importlib.import_module("spacy")
         except ImportError:
             raise ValueError(
-                "local name recognition needs the optional 'veil[names]' extra"
+                f"local name recognition needs {extra_hint('names')}"
             ) from None
         try:
             self._nlp: Any = spacy.load(model)

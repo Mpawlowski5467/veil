@@ -1,6 +1,6 @@
 # Try Veil: beta tester guide
 
-**For Veil 0.6.0b2 · Guide updated October 4, 2026**
+**For Veil 0.6.0b2 and 1.0.0rc1 · Guide updated December 26, 2026**
 
 Help us find confusing steps, broken workflows, and gaps in masking. You do not
 need to finish every exercise. A report that says where you got stuck is useful.
@@ -21,14 +21,13 @@ required for this test.
 
 ## 1. Install and run the local check
 
-If you cloned or downloaded this repository, open a terminal in its **`beta/`
-folder** and skip the ZIP download below.
+**Test the published beta, 0.6.0b2,** unless someone sent you the 1.0.0rc1 files.
+The candidate is not available for download yet.
 
-Otherwise, download the beta ZIP from the
-[0.6.0b2 release page](https://github.com/Mpawlowski5467/veil/releases/tag/v0.6.0b2),
-or use the revised ZIP sent with this guide. Extract it, then open a terminal
-**inside the folder containing `check.py`, `feedback.md`, and `workspace/`**.
-Do not run commands inside the ZIP viewer.
+Open a terminal **inside the folder containing `check.py`, `feedback.md`, and
+`workspace/`**. If you cloned or downloaded this repository, that is its `beta/`
+folder. If you have the beta ZIP, extract it first; do not run commands inside the
+ZIP viewer.
 
 Run the commands for your system. They create a separate Python environment
 inside this folder and install the published 0.6.0b2 wheel.
@@ -52,7 +51,14 @@ py -m venv .venv
 No environment activation or PowerShell execution-policy change is needed.
 If Python is missing or older than 3.10, install a supported version first.
 
-**Success:** all five checks say `PASS` (or `pass` in the original release pack).
+**If you were sent the 1.0.0rc1 files:** check their SHA-256 hashes against the
+`SHA256SUMS` that came with them, and copy the wheel into this folder. In the
+`pip install` line above, replace the part in quotes with
+`'./veil_mask-1.0.0rc1-py3-none-any.whl[desktop]'`. The package was renamed; the
+`veil` command was not.
+
+**Success:** all five checks say `PASS` and `beta-check.json` reports the version you
+installed, `0.6.0b2` or `1.0.0rc1`.
 They test registration, masking, restoration, forgetting, and registration
 removal. The script saves `beta-check.json`; it sends nothing automatically,
 changes no client settings, and does not touch your clipboard.
@@ -214,6 +220,7 @@ not a public issue.
 | `incomplete`, `expired`, an error, or a model refusal | Record the state and the step. An expired probe needs a new `verify` prompt. Repeated failures are useful feedback. |
 | Multiple gateways | Use the address Veil displays for this client with `--gateway-url` on both verification commands. |
 
-This guide targets the published **0.6.0b2** wheel. Fixes described as unreleased
-in the repository are not included in that wheel. Editing this guide does not
-change the published release assets.
+These exercises work with both versions, but features described as unreleased in the
+repository are not in 0.6.0b2. If you tested 1.0.0rc1, keep its checksum and source
+commit with your results; the version string alone does not identify a rebuilt
+candidate.

@@ -12,7 +12,10 @@ from pathlib import Path
 from veil import __version__
 
 BASE = """
+import importlib.metadata
 import importlib.util
+import veil
+assert importlib.metadata.version("veil-mask") == veil.__version__
 from veil import Shield
 from veil.preview import _HTML, preview
 assert "See what gets masked." in _HTML
@@ -51,7 +54,7 @@ with tempfile.TemporaryDirectory() as tmp:
 
 def main():
     """Check the wheel rather than the source checkout on every target OS."""
-    (wheel,) = Path("dist").glob(f"veil-{__version__}-*.whl")
+    (wheel,) = Path("dist").glob(f"veil_mask-{__version__}-*.whl")
     wheel = wheel.resolve()
     pack_builder = Path(__file__).with_name("beta_pack.py").resolve()
     with tempfile.TemporaryDirectory(prefix="veil-wheel-") as tmp:

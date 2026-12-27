@@ -110,29 +110,72 @@ def _problem(args: Sequence[str]) -> str | None:
         "--enable",
         "--disable",
     }
+    other_commands = {
+        "app",
+        "app-server",
+        "cloud",
+        "login",
+        "logout",
+        "mcp",
+        "plugin",
+        "remote-control",
+        "agents",
+        "queue",
+        "exec-server",
+        "completion",
+        "update",
+        "doctor",
+        "sandbox",
+        "debug",
+        "apply",
+        "a",
+        "archive",
+        "delete",
+        "migrate-rollouts",
+        "unarchive",
+        "features",
+    }
+    # Before the first positional token, these options consume an argument;
+    # e.g. the directory in `--cd app` is not the `app` subcommand. Once a
+    # conversation command/prompt starts, later words are its operands.
+    value_options = {
+        "--image",
+        "--model",
+        "--sandbox",
+        "--cd",
+        "--add-dir",
+        "--ask-for-approval",
+    }
+    first_positional = True
+    needs_value = False
     for arg in args:
-        if arg.split("=", 1)[0] in refused or (
-            arg.startswith(("-c", "-p")) and not arg.startswith("--") and len(arg) > 2
-        ):
-            return "routing and feature overrides are not accepted by veil codex"
-    if any(
-        arg
-        in {
-            "app",
-            "app-server",
-            "cloud",
-            "login",
-            "logout",
-            "mcp",
-            "plugin",
-            "remote-control",
-            "agents",
-            "queue",
-            "exec-server",
-        }
-        for arg in args
-    ):
-        return "veil codex supports local CLI conversations, not this command"
+        if arg == "--":
+            break  # Everything after this belongs to positional text.
+        if needs_value:
+            needs_value = False
+            if not arg.startswith("-"):
+                continue
+        if arg.startswith("--"):
+            option, separator, _value = arg.partition("=")
+            if option in refused:
+                return "routing and feature overrides are not accepted by veil codex"
+            needs_value = option in value_options and not separator
+        elif arg.startswith("-") and arg != "-":
+            # Short flags may be clustered. A value-taking flag owns the rest
+            # of its token, so `-mcloud` is a model name, while `-hc...` still
+            # contains the refused config flag.
+            for index, option in enumerate(arg[1:], start=1):
+                if option in "cp":
+                    return (
+                        "routing and feature overrides are not accepted by veil codex"
+                    )
+                if option in "imsCao":
+                    needs_value = index == len(arg) - 1
+                    break
+        else:
+            if first_positional and arg in other_commands:
+                return "veil codex supports local CLI conversations, not this command"
+            first_positional = False
     return None
 
 

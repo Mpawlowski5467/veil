@@ -13,8 +13,9 @@ must stay separate from public issue attachments and source control.
    Windows ACLs. Include SQLite sidecars if present; do not copy only a database
    while a gateway is writing it. Keep a copy of the old wheel/interpreter too.
 3. Install the candidate wheel in a separate environment, including `[desktop]`
-   when using Codex setup. Install the skill from that environment so its pinned
-   runtime points to the candidate.
+   when using Codex setup. The package is now named `veil-mask`. To reuse the old
+   environment instead, [uninstall `veil` first](install.md#replace-a-version-named-veil).
+   Install the skill from that environment so its pinned runtime points to the candidate.
 4. Use the same data folder, restart/relaunch, then run status/doctor and a fresh
    verification exchange. Preview a fictional mask/restore round trip.
 5. Keep the private backup until the upgrade is accepted. Do not run old and new

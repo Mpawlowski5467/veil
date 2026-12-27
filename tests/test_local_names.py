@@ -115,7 +115,7 @@ def test_manual_registration_wins_equal_span_ties(local_model):
 
 def test_missing_dependency_is_actionable(tmp_path, monkeypatch):
     monkeypatch.setitem(sys.modules, "spacy", None)
-    with pytest.raises(ValueError, match=r"veil\[names\]"):
+    with pytest.raises(ValueError, match=r"veil-mask\[names\]"):
         LocalNameDetector(tmp_path)
 
 

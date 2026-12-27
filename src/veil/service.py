@@ -217,7 +217,7 @@ def service_status(directory: Path) -> dict[str, Any]:
         result = {key: value[key] for key in ("port", "api", "auth", "veil_version")}
         result.update(state=phase, pid=value["pid"] if running else None)
         if value["error"]:
-            result["detail"] = _ERRORS[value["error"]]
+            result.update(error=value["error"], detail=_ERRORS[value["error"]])
         return result
     except FileNotFoundError:
         return {"state": "unmanaged"}

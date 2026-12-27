@@ -14,7 +14,7 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass
 from typing import ClassVar, TypeAlias
 
-from .._text import MARK_CLASS, UNSPACED_CLASS
+from .._text import MARK_CLASS, UNSPACED_CLASS, separated
 from ..placeholders import validate_entity_type
 from ..types import Span
 from . import _secrets
@@ -323,13 +323,15 @@ def _ipv6_end(match: re.Match[str]) -> int | None:
 #
 # Groups may be separated by dashes or by any space used in print: the plain
 # space, the no-break spaces of HTML and French typography, and the ideographic
-# space of Japanese text. A candidate never starts after the "." or "," of a
-# decimal number, whose fractional digits can look like a card.
+# space of Japanese text. A candidate never starts after the "." of a decimal
+# number, whose fractional digits can look like a card. A "," may be a decimal
+# mark too, but far more often it separates the columns of a CSV file or the
+# items of a list ("7,4111111111111111"), so a card after one is masked.
 _GROUP_SPACES = _SPACES + "\N{IDEOGRAPHIC SPACE}"
 _CARD_SEPARATORS = _GROUP_SPACES + "-"
 _CARD_SEP = "[" + re.escape(_CARD_SEPARATORS) + "]"
 CARD_PATTERN = re.compile(
-    rf"(?<![A-Za-z0-9])(?<![0-9][.,])"
+    rf"(?<![A-Za-z0-9])(?<![0-9]\.)"
     rf"(?=(?P<card>[0-9](?:{_CARD_SEP}?[0-9]){{12,22}}))"
 )
 # Issuer prefixes of the major networks, with the lengths each one issues.
@@ -598,13 +600,25 @@ class RegexDetector:
         # the same text (e.g. US and international phone patterns on
         # "+1 555 123 4567") produce one span. The first rule wins.
         found: dict[tuple[int, int, str], tuple[Span, _Rule]] = {}
+        # Built-in rules look at copies of the text with escaped separators
+        # blanked, so a value right after the "\\n" in a JSON file is not glued
+        # to its "n". Custom patterns see the text as it is.
+        view = separated(text)
+        percent_view = separated(text, percent=True)
         for rule in self._rules:
-            matches = rule.finder(text) if rule.finder else rule.pattern.finditer(text)
+            source = text
+            if rule.priority == self.BUILTIN_PRIORITY:
+                source = view if rule.entity_type == "EMAIL" else percent_view
+            matches = (
+                rule.finder(source) if rule.finder else rule.pattern.finditer(source)
+            )
             for match in matches:
                 start = match.start(rule.group)
                 end = match.end() if rule.refine is None else rule.refine(match)
                 if end is None or end <= start:
                     continue
+                if source is not text and source[start:end] != text[start:end]:
+                    continue  # reaches over a blanked separator
                 span = Span(
                     start=start,
                     end=end,
@@ -642,7 +656,11 @@ class RegexDetector:
                     i += 1
             result.setdefault((span.start, span.end, span.entity_type), span)
         secrets = (
-            [s for s in _secrets.detect(text) if s.entity_type in self._secret_types]
+            [
+                s
+                for s in _secrets.detect(text, view, percent_view)
+                if s.entity_type in self._secret_types
+            ]
             if self._secret_types
             else []
         )

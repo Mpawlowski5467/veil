@@ -164,8 +164,14 @@ def startup_status(directory: Path) -> dict[str, Any]:
             "active": _active(directory) if receipt else False,
             "gateway_requested": desired is None or desired.get("running") is True,
         }
-    except (SettingsError, OSError):
-        return {"state": "unknown", "active": False}
+    except SettingsError as error:
+        return {"state": "unknown", "active": False, "detail": str(error)}
+    except OSError:
+        return {
+            "state": "unknown",
+            "active": False,
+            "detail": "login-service files could not be read",
+        }
 
 
 def _check_parents(target: Path) -> None:
