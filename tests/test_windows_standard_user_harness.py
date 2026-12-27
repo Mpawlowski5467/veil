@@ -116,3 +116,19 @@ def test_native_probe_requires_exact_denial_or_positive_control(
     assert calls[0][4:6] == (3, 0x02000000)  # OPEN_EXISTING + directory flag.
     assert closed == ([] if native_error else [123])
     assert "fictional-private" not in json.dumps(report)
+
+
+def test_runner_signal_waits_for_its_text(tmp_path, monkeypatch):
+    """The file appears, and may be locked, before the runner has written it."""
+    signal = tmp_path / "finish"
+    assert not harness.peer_passed(signal)
+    signal.touch()
+    assert not harness.peer_passed(signal)
+    signal.write_text("\ufeffpass\r\n", encoding="utf-8")
+    assert harness.peer_passed(signal)
+
+    def locked(*_args, **_kwargs):
+        raise PermissionError(errno.EACCES, "fictional sharing conflict")
+
+    monkeypatch.setattr(Path, "read_text", locked)
+    assert not harness.peer_passed(signal)
