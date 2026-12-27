@@ -1,6 +1,7 @@
 """Offline audio decoding, model setup, CLI masking, and private failure paths."""
 
 import hashlib
+import http.server
 import io
 import json
 import os
@@ -9,7 +10,10 @@ import shutil
 import struct
 import subprocess
 import sys
+import threading
+import time
 import types
+import urllib.request
 import wave
 from pathlib import Path
 
@@ -18,6 +22,7 @@ import pytest
 from veil import cli, voice, voice_model
 from veil.desktop import DesktopController
 from veil.gateway.config import SettingsError, prepare_data_dir
+from veil.runtime import CancelledError
 
 
 @pytest.fixture
@@ -127,7 +132,8 @@ def test_decode_refuses_playlists_before_external_reads(audio_runtime, monkeypat
 
 def test_silence_never_loads_model(audio_runtime, wav_bytes, monkeypatch):
     monkeypatch.setattr(voice, "validate_model", lambda _: pytest.fail("loaded model"))
-    assert voice._transcribe(wav_bytes(value=0), Path("unused")) == {"error": "empty"}
+    assert voice._transcribe(wav_bytes(value=0), Path("unused")) == {"error": "silent"}
+    assert "permission" in voice._ERRORS["silent"]
 
 
 @pytest.fixture
@@ -203,16 +209,16 @@ def test_worker_receives_audio_only_in_stdin_and_offline_environment(
 ):
     fake_ready(monkeypatch)
 
-    def run(args, **kwargs):
+    def run(args, source, timeout, **kwargs):
         assert "private-audio" not in repr(args)
-        assert kwargs["input"] == b"private-audio"
+        assert source == b"private-audio"
         assert kwargs["env"]["HF_HUB_OFFLINE"] == "1"
         assert kwargs["env"]["TRANSFORMERS_OFFLINE"] == "1"
         return subprocess.CompletedProcess(
             args, 0, b'{"text":"Jane Example","seconds":1}'
         )
 
-    monkeypatch.setattr(voice.subprocess, "run", run)
+    monkeypatch.setattr(voice, "run_worker", run)
     assert voice.transcribe_audio(b"private-audio", tmp_path).text == "Jane Example"
     assert not list(tmp_path.iterdir())
 
@@ -232,8 +238,8 @@ def test_worker_receives_audio_only_in_stdin_and_offline_environment(
 def test_bad_worker_output_is_not_exposed(tmp_path, monkeypatch, payload):
     fake_ready(monkeypatch)
     monkeypatch.setattr(
-        voice.subprocess,
-        "run",
+        voice,
+        "run_worker",
         lambda *a, **k: subprocess.CompletedProcess([], 0, payload),
     )
     with pytest.raises(SettingsError, match="Local transcription failed") as error:
@@ -247,7 +253,7 @@ def test_timeout_and_source_errors_are_private(tmp_path, monkeypatch):
     def timeout(*a, **k):
         raise subprocess.TimeoutExpired("private.wav", 180, output=b"private text")
 
-    monkeypatch.setattr(voice.subprocess, "run", timeout)
+    monkeypatch.setattr(voice, "run_worker", timeout)
     with pytest.raises(SettingsError, match="timed out") as error:
         voice.transcribe_audio(b"audio", tmp_path)
     assert "private" not in str(error.value)
@@ -330,19 +336,126 @@ def test_failed_download_cleans_partial_files(tmp_path, model_assets):
     assert not list(data.iterdir())
 
 
-def test_corrupt_and_existing_models_are_not_overwritten(tmp_path, model_assets):
+@pytest.mark.parametrize("damage", ["contents", "size", "missing", "empty"])
+def test_setup_repairs_a_damaged_model(tmp_path, model_assets, damage):
     data = tmp_path / "data"
     voice_model.setup_model(data)
     path = data / "voice-model" / "model.bin"
-    path.write_bytes(b"x" * len(model_assets["model.bin"]))
-    with pytest.raises(SettingsError, match="integrity"):
-        voice_model.validate_model(data)
-    with pytest.raises(SettingsError, match="integrity"):
-        voice_model.setup_model(data)
+    if damage == "contents":
+        path.write_bytes(b"x" * len(model_assets["model.bin"]))
+        with pytest.raises(SettingsError, match=r"damaged.*veil voice setup"):
+            voice_model.validate_model(data)
+    elif damage == "size":
+        path.write_bytes(b"short")
+    else:
+        path.unlink()
+        if damage == "empty":
+            (data / "voice-model" / "tokenizer.json").unlink()
+    assert "works offline" in voice_model.setup_model(data)
+    assert voice_model.validate_model(data) == data / "voice-model"
+    assert [entry.name for entry in data.iterdir()] == ["voice-model"]
+    assert {
+        p.name: p.read_bytes() for p in (data / "voice-model").iterdir()
+    } == model_assets
+
+
+def test_failed_repair_keeps_the_existing_folder(tmp_path, model_assets):
+    data = tmp_path / "data"
+    voice_model.setup_model(data)
+    path = data / "voice-model" / "model.bin"
     path.write_bytes(b"short")
-    with pytest.raises(SettingsError, match="Move it aside"):
+    model_assets["tokenizer.json"] = b"corrupt"
+    with pytest.raises(SettingsError, match="Could not install"):
         voice_model.setup_model(data)
     assert path.read_bytes() == b"short"
+    assert [entry.name for entry in data.iterdir()] == ["voice-model"]
+
+
+@pytest.mark.parametrize("extra", ["notes.txt", "folder", "file"])
+def test_setup_never_replaces_files_it_did_not_add(tmp_path, model_assets, extra):
+    data = tmp_path / "data"
+    target = data / "voice-model"
+    if extra == "file":
+        voice_model.prepare_data_dir(data)
+        target.write_text("fictional notes")
+    else:
+        voice_model.setup_model(data)
+        (target / "model.bin").write_bytes(b"short")
+        if extra == "folder":
+            (target / "tokenizer.json").unlink()
+            (target / "tokenizer.json").mkdir()
+        else:
+            (target / extra).write_text("fictional notes")
+    before = sorted(str(p) for p in data.rglob("*"))
+    with pytest.raises(SettingsError, match="did not add"):
+        voice_model.setup_model(data)
+    assert sorted(str(p) for p in data.rglob("*")) == before
+
+
+def test_setup_reports_progress_and_can_be_cancelled(tmp_path, model_assets):
+    data = tmp_path / "data"
+    seen = []
+    total = sum(map(len, model_assets.values()))
+    voice_model.setup_model(data, None, lambda *sizes: seen.append(sizes))
+    assert seen[-1] == (total, total)
+    assert [received for received, _ in seen] == sorted(r for r, _ in seen)
+    (data / "voice-model" / "model.bin").write_bytes(b"short")
+    cancelled = threading.Event()
+    cancelled.set()
+    with pytest.raises(CancelledError):
+        voice_model.setup_model(data, cancelled)
+    assert (data / "voice-model" / "model.bin").read_bytes() == b"short"
+    assert [entry.name for entry in data.iterdir()] == ["voice-model"]
+
+
+def test_only_a_stalled_download_stops_early(tmp_path, model_assets, monkeypatch):
+    monkeypatch.setattr(voice_model, "_STALL_SECONDS", 0)
+    with pytest.raises(SettingsError, match="stalled"):
+        voice_model.setup_model(tmp_path / "data")
+    monkeypatch.setattr(voice_model, "_STALL_BYTES", 1)
+    assert "works offline" in voice_model.setup_model(tmp_path / "data")
+
+
+def test_setup_over_a_real_connection(tmp_path, model_assets, monkeypatch):
+    model_assets["model.bin"] = os.urandom(300_000)
+    monkeypatch.setattr(
+        voice_model,
+        "_FILES",
+        {
+            name: (len(value), hashlib.sha256(value).hexdigest())
+            for name, value in model_assets.items()
+        },
+    )
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            body = model_assets[self.path[1:]]
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body[:1000])
+            self.wfile.flush()
+            time.sleep(0.05)
+            self.wfile.write(body[1000:])
+
+        def log_message(self, *args):
+            pass
+
+    with http.server.ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        monkeypatch.setattr(
+            voice_model.urllib.request,
+            "urlopen",
+            lambda url, timeout: urllib.request.build_opener(
+                urllib.request.ProxyHandler({})
+            ).open(
+                f"http://127.0.0.1:{server.server_port}/{url.rsplit('/', 1)[1]}",
+                timeout=timeout,
+            ),
+        )
+        assert "works offline" in voice_model.setup_model(tmp_path / "data")
+        server.shutdown()
+    assert voice_model.validate_model(tmp_path / "data")
 
 
 @pytest.mark.skipif(os.name != "posix", reason="native symlink test")

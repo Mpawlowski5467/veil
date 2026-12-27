@@ -2,6 +2,7 @@
 
 import io
 import json
+import re
 import subprocess
 import sys
 
@@ -103,6 +104,39 @@ def test_unusable_or_oversized_documents_are_refused(make_pdf, pages, message):
         extract_pdf(make_pdf(pages))
 
 
+@pytest.mark.parametrize("damage", ["startxref", "repeated key"])
+def test_slightly_damaged_document_is_read_and_reported(make_pdf, damage):
+    path = make_pdf(["Contact jane@example.com"])
+    clean = extract_pdf(path)
+    assert not clean.damaged
+    assert "errors" not in clean.summary
+    source = path.read_bytes()
+    if damage == "startxref":
+        changed = re.sub(
+            rb"startxref\n(\d+)", lambda m: b"startxref\n%d" % (int(m[1]) + 1), source
+        )
+    else:
+        changed = re.sub(rb"(/Size \d+)", rb"\1 \1", source)
+    assert changed != source
+    path.write_bytes(changed)
+    document = extract_pdf(path)
+    assert document.text == clean.text
+    assert document.damaged
+    assert "some text may be missing" in document.summary
+
+
+@pytest.mark.parametrize(
+    "source", [b"", b"not a pdf", b"%PDF-1.7\n" + b"x" * 500, "half"]
+)
+def test_unreadable_document_is_still_refused(make_pdf, source):
+    path = make_pdf(["Contact jane@example.com"])
+    if source == "half":
+        source = path.read_bytes()[: path.stat().st_size // 2]
+    path.write_bytes(source)
+    with pytest.raises(SettingsError):
+        extract_pdf(path)
+
+
 def test_large_decoded_page_is_refused(make_pdf):
     path = make_pdf(["text"], extra_stream=b"%" + b"a" * (2 * 1024 * 1024))
     with pytest.raises(SettingsError, match="too complex"):
@@ -115,7 +149,7 @@ def test_size_limit_is_checked_before_starting_parser(tmp_path, monkeypatch):
     with path.open("wb") as stream:
         stream.truncate(MAX_BYTES + 1)
     monkeypatch.setattr(
-        "veil.pdf_text.subprocess.run", lambda *a, **k: pytest.fail("parser started")
+        "veil.pdf_text.run_worker", lambda *a, **k: pytest.fail("parser started")
     )
     with pytest.raises(SettingsError, match="20 MiB"):
         extract_pdf(path)
@@ -128,7 +162,7 @@ def test_timeout_is_private_and_does_not_return_partial_text(make_pdf, monkeypat
         )
 
     path = make_pdf(["jane@example.com"])
-    monkeypatch.setattr("veil.pdf_text.subprocess.run", timeout)
+    monkeypatch.setattr("veil.pdf_text.run_worker", timeout)
     with pytest.raises(SettingsError, match="timed out") as error:
         extract_pdf(path)
     assert "private" not in str(error.value)

@@ -14,6 +14,7 @@ import shutil
 import stat
 import subprocess
 import sys
+import threading
 import time
 import warnings
 from dataclasses import dataclass
@@ -21,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command
+from .runtime import command, run_worker, valid_text
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 25
@@ -81,7 +82,7 @@ def _source(path: Path) -> bytes:
     return source
 
 
-def extract_ocr(path: Path) -> OCRText:
+def extract_ocr(path: Path, cancelled: threading.Event | None = None) -> OCRText:
     """Read PDF/image pixels without changing the source or calling a provider."""
     required = ["PIL", "pypdf", "pypdfium2"]
     if sys.platform == "darwin":
@@ -92,13 +93,7 @@ def extract_ocr(path: Path) -> OCRText:
         raise SettingsError(_ERRORS["tesseract"])
     source = _source(path)
     try:
-        result = subprocess.run(
-            command("ocr"),
-            input=source,
-            capture_output=True,
-            timeout=TIMEOUT,
-            check=False,
-        )
+        result = run_worker(command("ocr"), source, TIMEOUT, cancelled=cancelled)
     except subprocess.TimeoutExpired:
         raise SettingsError(_ERRORS["timeout"]) from None
     except OSError:
@@ -122,7 +117,7 @@ def extract_ocr(path: Path) -> OCRText:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise SettingsError(_ERRORS["invalid"]) from None
-    return OCRText(text, pages, empty)
+    return OCRText(valid_text(text), pages, empty)
 
 
 def _recognize(image: Any, deadline: float) -> str:
@@ -184,6 +179,7 @@ def _scan(source: bytes) -> dict[str, str | int]:
     image_module: Any = importlib.import_module("PIL.Image")
     image_ops = importlib.import_module("PIL.ImageOps")
     image_module.MAX_IMAGE_PIXELS = MAX_PIXELS
+    warnings.filterwarnings("error", category=image_module.DecompressionBombWarning)
     deadline = time.monotonic() + _WORK_SECONDS
     texts: list[str] = []
     length = 0
@@ -193,9 +189,15 @@ def _scan(source: bytes) -> dict[str, str | int]:
         _pixels(*image.size)
         if time.monotonic() >= deadline:
             raise TimeoutError
+        image.load()
+        try:
+            upright = image_ops.exif_transpose(image)
+        except Exception:
+            # The pixels loaded; only the photo metadata is unreadable.
+            upright = image.copy()
         # Composite transparency on white, matching a document viewer.
         with (
-            image_ops.exif_transpose(image) as oriented,
+            upright as oriented,
             oriented.convert("RGBA") as rgba,
             image_module.new("RGB", rgba.size, "white") as rgb,
         ):
@@ -208,7 +210,8 @@ def _scan(source: bytes) -> dict[str, str | int]:
 
     if source.startswith(b"%PDF-"):
         pdf = importlib.import_module("pypdf")
-        reader = pdf.PdfReader(io.BytesIO(source), strict=True)
+        # Only counts pages here; the renderer reads the file on its own.
+        reader = pdf.PdfReader(io.BytesIO(source), strict=False)
         if reader.is_encrypted:
             return {"error": "encrypted"}
         if not 1 <= len(reader.pages) <= MAX_PAGES:
@@ -267,7 +270,7 @@ def _worker() -> int:
             contextlib.redirect_stderr(sink),
             warnings.catch_warnings(),
         ):
-            warnings.simplefilter("error")
+            warnings.simplefilter("ignore")
             source = sys.stdin.buffer.read(MAX_BYTES + 1)
             payload = (
                 _scan(source) if len(source) <= MAX_BYTES else {"error": "invalid"}

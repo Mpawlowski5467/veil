@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import importlib.util
 import tempfile
+import threading
 import time
 import urllib.request
+from collections.abc import Callable
 from pathlib import Path
 
 from .gateway.config import SettingsError, prepare_data_dir
+from .runtime import CancelledError
 
 MODEL_REVISION = "0d3d19a32d3338f10357c0889762bd8d64bbdeba"
 MODEL_REPOSITORY = "Systran/faster-whisper-tiny.en"
+_STALL_SECONDS = 60
+_STALL_BYTES = 512 * 1024
 _FILES = {
     "config.json": (
         2317,
@@ -78,53 +84,112 @@ def validate_model(data_dir: Path) -> Path:
                 for block in iter(lambda: stream.read(1024 * 1024), b""):
                     digest.update(block)
             if digest.hexdigest() != expected:
-                raise SettingsError("The local voice model failed its integrity check.")
+                raise SettingsError(
+                    "The local voice model is damaged. Repair it in Settings or run "
+                    "veil voice setup."
+                )
     except OSError:
         raise SettingsError("Could not read the local voice model.") from None
     return folder
 
 
-def setup_model(data_dir: Path) -> str:
-    """Download only pinned public model assets, never audio or private text."""
+def _replaceable(folder: Path) -> bool:
+    """Replace only a folder holding nothing but this model's own files."""
+    if folder.is_symlink() or not folder.is_dir():
+        return False
+    return all(
+        entry.name in {*_FILES, ".DS_Store"}
+        and entry.is_file()
+        and not entry.is_symlink()
+        for entry in folder.iterdir()
+    )
+
+
+def _download(
+    staging: Path,
+    cancelled: threading.Event | None,
+    progress: Callable[[int, int], None] | None,
+) -> None:
+    total = sum(size for size, _digest in _FILES.values())
+    received = window = 0
+    checked = time.monotonic()
+    for name, (size, expected) in _FILES.items():
+        url = (
+            f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/{MODEL_REVISION}/{name}"
+        )
+        digest = hashlib.sha256()
+        count = 0
+        path = staging / name
+        path.touch(mode=0o600, exist_ok=False)
+        with (
+            urllib.request.urlopen(url, timeout=30) as response,
+            path.open("wb") as output,
+        ):
+            while block := response.read1(64 * 1024):
+                if cancelled is not None and cancelled.is_set():
+                    raise CancelledError("Cancelled.")
+                count += len(block)
+                received += len(block)
+                if count > size:
+                    raise ValueError
+                # A slow connection may finish; one that has stalled may not.
+                window += len(block)
+                if time.monotonic() - checked >= _STALL_SECONDS:
+                    if window < _STALL_BYTES:
+                        raise SettingsError(
+                            "The voice model download stalled. Check your "
+                            "connection, then retry. No audio was sent."
+                        )
+                    checked, window = time.monotonic(), 0
+                digest.update(block)
+                output.write(block)
+                if progress is not None:
+                    progress(received, total)
+        if count != size or digest.hexdigest() != expected:
+            raise ValueError
+
+
+def setup_model(
+    data_dir: Path,
+    cancelled: threading.Event | None = None,
+    progress: Callable[[int, int], None] | None = None,
+) -> str:
+    """Download only pinned public model assets, never audio or private text.
+
+    A damaged or incomplete model stays in place until its replacement has been
+    downloaded and verified.
+    """
     require_voice()
     if model_ready(data_dir):
-        validate_model(data_dir)
-        return "Local voice model is ready (tiny.en)."
+        with contextlib.suppress(SettingsError):
+            validate_model(data_dir)
+            return "Local voice model is ready (tiny.en)."
     prepare_data_dir(data_dir)
     target = model_path(data_dir)
-    if target.exists() or target.is_symlink():
-        raise SettingsError(
-            "The voice-model folder is incomplete. Move it aside and run setup again."
-        )
-    deadline = time.monotonic() + 300
     try:
+        exists = target.exists() or target.is_symlink()
+        if exists and not _replaceable(target):
+            raise SettingsError(
+                f"{target} holds files that Veil did not add. "
+                "Move that folder elsewhere, then retry."
+            )
         with tempfile.TemporaryDirectory(prefix=".voice-setup-", dir=data_dir) as temp:
             staging = Path(temp) / "voice-model"
             staging.mkdir(mode=0o700)
-            for name, (size, expected) in _FILES.items():
-                url = (
-                    f"https://huggingface.co/{MODEL_REPOSITORY}/resolve/"
-                    f"{MODEL_REVISION}/{name}"
-                )
-                digest = hashlib.sha256()
-                count = 0
-                path = staging / name
-                path.touch(mode=0o600, exist_ok=False)
-                with (
-                    urllib.request.urlopen(url, timeout=30) as response,
-                    path.open("wb") as output,
-                ):
-                    while block := response.read(1024 * 1024):
-                        count += len(block)
-                        if count > size or time.monotonic() >= deadline:
-                            raise ValueError
-                        digest.update(block)
-                        output.write(block)
-                if count != size or digest.hexdigest() != expected:
-                    raise ValueError
-            staging.rename(target)
+            _download(staging, cancelled, progress)
+            previous = Path(temp) / "previous"
+            if exists:
+                target.rename(previous)
+            try:
+                staging.rename(target)
+            except OSError:
+                if exists:
+                    previous.rename(target)
+                raise
     except KeyboardInterrupt:
         raise SettingsError("Voice model setup cancelled. No audio was sent.") from None
+    except SettingsError:
+        raise
     except Exception:
         raise SettingsError(
             "Could not install the voice model. Check your connection and disk space, "

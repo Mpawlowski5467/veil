@@ -25,6 +25,9 @@ Install `'.[desktop,voice]'` for **Import file… → Audio recording…** and *
 Settings, **Download voice model** installs the public English model once;
 transcription then works locally offline. Recording has a timer, stop/transcribe,
 and discard controls. See [local voice setup, review, and limits](voice.md).
+**Cancel** appears beside the message line while an import, transcription, model
+download, or diagnostics run is working. It ends that work and keeps your text.
+Gateway controls stay available meanwhile, and closing the window also ends it.
 The window has Overview, Masking preview, and Settings views, a light interface
 with quiet neutral colors, a compact sidebar, and native macOS controls. Original
 and masked text sit side by side in wide windows and stack in smaller windows.
@@ -49,6 +52,10 @@ or closing the window does not edit Codex settings, start a gateway, enable
 startup, or make a model call. Start/stop/restart affect the selected gateway and
 can interrupt active requests. Closing controls leaves it running.
 
+Overview names the reason when the gateway stopped with an error, when its port
+is in use, or when `config.json` cannot be read. **Restart needed** means settings
+were saved after the running gateway started; restart it to apply them.
+
 The status line describes gateway readiness. It does not verify that an active
 chat used Veil; use `veil verify` for request-specific evidence.
 
@@ -70,6 +77,9 @@ The icon provides start, stop, restart, readiness status, and Open Veil controls
 It uses the shared Veil ribbon artwork: a native monochrome template on macOS
 that adapts to light/dark menu bars, and the teal application icon on other
 platforms. The macOS renderer keeps a high-resolution backing image for Retina.
+**Open Veil controls** brings forward the window it opened before, if that is
+still open. A failed action stays in the menu until an action succeeds or the
+gateway state changes; open the controls to see the reason.
 Quit menu closes the icon and leaves the gateway alone. The icon's native loop
 runs on the main thread, as required by [pystray](https://pystray.readthedocs.io/en/latest/usage.html).
 Linux tray visibility depends on the desktop and installed tray backend; a
@@ -88,11 +98,14 @@ and follow the [local model guide](local-names.md).
 
 The desktop preview uses the selected data folder's patterns, registrations,
 Git identity setting, and optional local name model. It checks exact restoration
-in memory, without persisting preview text or mappings. With local secret review
+in memory, without persisting preview text or mappings. Text that already holds a
+label shaped like a placeholder, such as `[FIG_2]`, is refused with that reason,
+because it could not be restored reliably; reword the label first. With local secret review
 enabled, unresolved candidates refuse preview output and direct you to the
 explicit CLI review workflow. Preview placeholders are temporary: use
 `veil mask --session LABEL` for text whose later reply must be restored.
-Use **Use an example** to try a fictional email address. **Clear** removes preview
+Use **Use an example** to try a fictional email address. An example, import, or
+recording asks before it replaces text you typed or corrected. **Clear** removes preview
 input, output, and the input widget's undo history. Switching views preserves
 unfinished preview text in memory. Editing source text clears the old masked
 result so it cannot be mistaken for a preview of the edited text.

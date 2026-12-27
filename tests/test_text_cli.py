@@ -46,6 +46,25 @@ def test_wrong_session_and_unknown_placeholder_write_nothing(
     assert "jane@example.com" not in result.err
 
 
+def test_placeholder_like_label_is_named_without_quoting_it(
+    data_dir, monkeypatch, capsys
+):
+    assert run("mask", "See [ORCHARD_7] today", data_dir, monkeypatch) == 2
+    result = capsys.readouterr()
+    assert result.out == ""
+    assert "looks like a placeholder" in result.err
+    assert "No output written" in result.err
+    assert "ORCHARD" not in result.err
+
+
+def test_possible_leak_is_never_reported_as_a_label_problem():
+    label = "Input already contains placeholder-like text (7 characters)"
+    leak = "Leak check: a value still appears in the masked text."
+    assert text_cli.only_placeholder_like([label])
+    assert not text_cli.only_placeholder_like([label, leak])
+    assert not text_cli.only_placeholder_like([])
+
+
 def test_literal_placeholder_text_round_trips(data_dir, monkeypatch, capsys):
     original = "Template [EMAIL_1]; real jane@example.com"
     assert run("mask", original, data_dir, monkeypatch) == 0

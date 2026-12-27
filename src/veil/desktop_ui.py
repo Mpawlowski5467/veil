@@ -6,6 +6,7 @@ import base64
 import contextlib
 import importlib
 import io
+import os
 import queue
 import sys
 import threading
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from .desktop import PROVIDER_MODES
 from .gateway.config import SettingsError
+from .runtime import CancelledError
 
 if TYPE_CHECKING:
     from .desktop import DesktopController
@@ -36,6 +38,7 @@ _LINE = "#dfe3e8"
 _TEAL = "#216e5b"
 _TINT = "#e4eeea"
 _ERROR = "#ae3c3c"
+_WARN = "#8a5a00"
 
 
 class DesktopWindow:
@@ -45,7 +48,7 @@ class DesktopWindow:
         """Build an idle window; only status reads run automatically."""
         try:
             import tkinter as tk
-            from tkinter import filedialog, ttk
+            from tkinter import filedialog, messagebox, ttk
         except ImportError:
             raise SettingsError(
                 "desktop controls need Python with Tk support installed"
@@ -58,15 +61,18 @@ class DesktopWindow:
                 "desktop controls need an available graphical desktop and Tk"
             ) from None
         self.tk, self.ttk, self.filedialog = tk, ttk, filedialog
+        self.messagebox = messagebox
         self.controller = controller
         self.closed = False
+        self.summoned = threading.Event()  # The menu-bar icon wants this window.
         self.recording: MicrophoneRecording | None = None
+        self.inserted = ""  # Text the app put in Original, not the user's own.
         self.record_lock = threading.Lock()
         self.record_timer: str | None = None
         self.record_started = 0.0
-        self.pending = False
+        self.pending = False  # An import, preview, or other job is running.
+        self.controlling = False  # A gateway or login-startup action is running.
         self.refreshing = False
-        self.foreground = False
         self.layout_timer: str | None = None
         self.layout_stable = 0
         self.content_size = (0, 0)
@@ -82,10 +88,15 @@ class DesktopWindow:
         self.executor = ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="veil-controls"
         )
+        # A long import or download must not hold up Stop.
+        self.control_executor = ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="veil-gateway"
+        )
         self.results: queue.Queue[
-            tuple[Callable[[Any], None] | None, Any, str | None, bool]
+            tuple[Callable[[Any], None] | None, Any, str | None, bool, bool]
         ] = queue.Queue()
         self.buttons: list[Any] = []
+        self.control_buttons: list[Any] = []
         self.gateway_state = "checking"
         self.startup_state = "checking"
         self.snapshot: dict[str, Any] | None = None
@@ -120,12 +131,6 @@ class DesktopWindow:
         self.show_page("Overview")
         self._button_states()
         self._menus()
-        self.root.bind("<Command-1>", lambda _: self.show_page("Overview"))
-        self.root.bind("<Command-2>", lambda _: self.show_page("Masking preview"))
-        self.root.bind("<Command-3>", lambda _: self.show_page("Settings"))
-        self.root.bind("<Control-1>", lambda _: self.show_page("Overview"))
-        self.root.bind("<Control-2>", lambda _: self.show_page("Masking preview"))
-        self.root.bind("<Control-3>", lambda _: self.show_page("Settings"))
 
     def _menus(self) -> None:
         menu = self.tk.Menu(self.root)
@@ -169,6 +174,18 @@ class DesktopWindow:
         help_menu.add_command(label="Local diagnostics", command=self._diagnostics)
         menu.add_cascade(label="Help", menu=help_menu)
         self.root.configure(menu=menu)
+
+        def open_page(name: str) -> Callable[[Any], None]:
+            return lambda _: self.show_page(name)
+
+        for index, name in enumerate(self.pages, start=1):
+            # Without "Key", Tk reads the digit as a mouse button.
+            self.root.bind(f"<{modifier}-Key-{index}>", open_page(name))
+        if self.root.tk.call("tk", "windowingsystem") == "x11":
+            # Tk maps Ctrl+A to "start of line" there, unlike the Edit menu.
+            for key in ("<Control-a>", "<Control-Lock-A>"):
+                self.root.event_delete("<<LineStart>>", key)
+                self.root.event_add("<<SelectAll>>", key)
         self.root.bind(f"<{modifier}-w>", lambda _: self.close())
         self.root.bind(f"<{modifier}-comma>", lambda _: self.show_page("Settings"))
         if sys.platform == "darwin":
@@ -518,6 +535,7 @@ class DesktopWindow:
         *,
         primary: bool = False,
         tracked: bool = True,
+        control: bool = False,
     ) -> Any:
         style = "Primary.TButton" if primary else "Veil.TButton"
         if sys.platform == "darwin" and parent.cget("background") == _BG:
@@ -530,7 +548,9 @@ class DesktopWindow:
             style=style,
             default="active" if primary and sys.platform == "darwin" else "normal",
         )
-        if tracked:
+        if control:
+            self.control_buttons.append(button)
+        elif tracked:
             self.buttons.append(button)
         return button
 
@@ -592,14 +612,17 @@ class DesktopWindow:
 
         workspace = self._frame(self.root, color=_BG)
         workspace.pack(fill="both", expand=True)
-        footer = self._frame(workspace, color=_WHITE, padx=24, pady=10, height=70)
+        footer = self._frame(workspace, color=_WHITE, padx=24, pady=10, height=76)
         footer.pack(side="bottom", fill="x")
         footer.pack_propagate(False)
         self.notice = self.tk.StringVar(
             value="Ready. Your client settings are unchanged."
         )
+        self.cancel_button = self._button(footer, "Cancel", self._cancel, tracked=False)
+        message = self.message = self._frame(footer)
+        message.pack(side="left", fill="both", expand=True)
         self.notice_label = self._label(
-            footer,
+            message,
             textvariable=self.notice,
             size=10,
             color=_MUTED,
@@ -608,7 +631,7 @@ class DesktopWindow:
         )
         self.notice_label.pack(anchor="w", fill="x")
         self._label(
-            footer,
+            message,
             "Closing this window leaves the gateway running.",
             size=9,
             color=_MUTED,
@@ -619,7 +642,7 @@ class DesktopWindow:
             background=_BG,
             borderwidth=0,
             highlightthickness=0,
-            yscrollincrement=24,
+            yscrollincrement=1,
         )
         scrollbar = self.ttk.Scrollbar(
             workspace, command=self.viewport.yview, takefocus=False
@@ -638,6 +661,9 @@ class DesktopWindow:
         self.root.bind("<MouseWheel>", self._scroll)
         self.root.bind("<Button-4>", self._scroll)
         self.root.bind("<Button-5>", self._scroll)
+        with contextlib.suppress(self.tk.TclError):
+            # Tk 9 reports trackpad scrolling separately; Tk 8.6 has no such event.
+            self.root.bind("<TouchpadScroll>", self._scroll)
         self.root.bind("<FocusIn>", self._reveal_focus, add="+")
 
     def _resize_content(self, event: Any = None) -> None:
@@ -670,18 +696,37 @@ class DesktopWindow:
             self.layout_timer = self.root.after(16, self._fit_content)
 
     def _scroll(self, event: Any) -> None:
-        if event.widget.winfo_class() in {"Text", "TCombobox", "Listbox"}:
-            return
-        self.scroll_restore = None
+        if event.widget.winfo_class() not in {"Text", "Listbox"}:
+            self._scroll_page(event)
+
+    def _scroll_page(self, event: Any) -> None:
+        notch = 24
         if event.num in {4, 5}:
-            amount = -1 if event.num == 4 else 1
+            distance = notch if event.num == 4 else -notch
+        elif event.type == self.tk.EventType.MouseWheel:
+            # One notch is 120, except on a Mac before Tk 9, where it is 1.
+            old_mac = sys.platform == "darwin" and self.tk.TkVersion < 8.7
+            distance = round(event.delta * notch / (1 if old_mac else 120))
         else:
-            amount = (
-                -int(event.delta / 120)
-                if abs(event.delta) >= 120
-                else -int(event.delta)
-            )
-        self.viewport.yview_scroll(amount, "units")
+            # A trackpad packs sideways and vertical pixels into one number; the
+            # vertical half is a signed 16-bit value.
+            distance = event.delta & 0xFFFF
+            if distance >= 0x8000:
+                distance -= 0x10000
+        if distance:
+            self.scroll_restore = None
+            self.viewport.yview_scroll(-distance, "units")
+
+    def _scroll_over(self, choice: Any) -> None:
+        """Scroll the page over a drop-down, instead of changing its value."""
+
+        def scroll(event: Any) -> str:
+            self._scroll_page(event)
+            return "break"
+
+        for name in ("<MouseWheel>", "<Button-4>", "<Button-5>", "<TouchpadScroll>"):
+            with contextlib.suppress(self.tk.TclError):
+                choice.bind(name, scroll)
 
     def _reveal_focus(self, event: Any) -> None:
         """Keep keyboard focus visible inside the scrolling page."""
@@ -751,14 +796,18 @@ class DesktopWindow:
             "Start gateway",
             lambda: self._gateway("start"),
             primary=True,
+            control=True,
         )
         self.start_button.pack(side="left", padx=(0, 8))
-        self.stop_button = self._button(actions, "Stop", lambda: self._gateway("stop"))
+        self.stop_button = self._button(
+            actions, "Stop", lambda: self._gateway("stop"), control=True
+        )
         self.stop_button.pack(side="left", padx=(0, 8))
         self.restart_button = self._button(
             actions,
             "Restart",
             lambda: self._gateway("restart"),
+            control=True,
         )
         self.restart_button.pack(side="left")
         self._button(actions, "Diagnostics", self._diagnostics).pack(side="right")
@@ -793,6 +842,9 @@ class DesktopWindow:
             lambda: self.show_page("Settings"),
             tracked=False,
         ).pack(side="right")
+        self.settings_problem = self._label(
+            settings, color=_ERROR, size=10, wraplength=650
+        )
         self.startup_summary = self._summary_row(settings, "Login startup", "Checking…")
         self.names_summary = self._summary_row(
             settings, "Name recognition", "Checking…"
@@ -874,7 +926,6 @@ class DesktopWindow:
         self.record_button.pack(side="left", padx=(0, 8))
         self.discard_recording = self._button(tools, "Discard", self._discard_recording)
         self.discard_recording.pack(side="left")
-        self._button(tools, "Use an example", self._example).pack(side="right")
         self.pdf_detail = self._label(
             page,
             "Import documents or English audio. Set up voice in Settings.",
@@ -913,7 +964,8 @@ class DesktopWindow:
             "Preview masking",
             self._mask_preview,
             primary=True,
-        ).pack(side="left")
+        ).pack(side="left", padx=(0, 8))
+        self._button(actions, "Use an example", self._example).pack(side="left")
         self._button(actions, "Clear", self._clear_preview).pack(side="right")
         self._label(
             page,
@@ -978,20 +1030,25 @@ class DesktopWindow:
             font=(self.font, 11),
         )
         self.provider_choice.pack(anchor="w", pady=(12, 10))
+        self._scroll_over(self.provider_choice)
         self.provider_choice.bind(
             "<<ComboboxSelected>>", lambda _: setattr(self, "provider_dirty", True)
         )
         self.apply_provider = self._button(
-            providers, "Apply & restart gateway", self._apply_provider
+            providers, "Apply & restart gateway", self._apply_provider, control=True
         )
         self.apply_provider.pack(anchor="w")
+        self.provider_blocked = self._label(
+            providers, color=_MUTED, size=10, wraplength=660
+        )
+        self.provider_blocked.pack(anchor="w", pady=(6, 0))
 
         startup = self._card(page, pady=12)
         self._label(startup, "Start when you sign in", size=14, bold=True).pack(
             anchor="w"
         )
         self.startup_label = self._label(
-            startup, "Checking startup…", color=_TEAL, size=10
+            startup, "Checking startup…", color=_TEAL, size=10, wraplength=660
         )
         self.startup_label.pack(anchor="w", pady=(6, 5))
         self._label(
@@ -1007,16 +1064,22 @@ class DesktopWindow:
             actions,
             "Enable login startup",
             lambda: self.submit(
-                lambda: self.controller.startup(True), "Enabling login startup…"
+                lambda: self.controller.startup(True),
+                "Enabling login startup…",
+                control=True,
             ),
+            control=True,
         )
         self.enable_startup.pack(side="left", padx=(0, 8))
         self.disable_startup = self._button(
             actions,
             "Disable and stop",
             lambda: self.submit(
-                lambda: self.controller.startup(False), "Disabling startup…"
+                lambda: self.controller.startup(False),
+                "Disabling startup…",
+                control=True,
             ),
+            control=True,
         )
         self.disable_startup.pack(side="left")
 
@@ -1063,14 +1126,16 @@ class DesktopWindow:
             size=10,
             wraplength=660,
         ).pack(anchor="w")
-        self._button(
+        self.voice_button = self._button(
             voice,
             "Download voice model",
             lambda: self.submit(
                 self.controller.setup_voice,
-                "Downloading the public voice model. No audio is sent…",
+                "Setting up the public voice model. No audio is sent…",
+                cancellable=True,
             ),
-        ).pack(anchor="w", pady=(12, 0))
+        )
+        self.voice_button.pack(anchor="w", pady=(12, 0))
 
         appearance = self._card(page)
         self._label(appearance, "Appearance", size=14, bold=True).pack(anchor="w")
@@ -1109,22 +1174,27 @@ class DesktopWindow:
             row=0, column=1, sticky="w", pady=(0, 6)
         )
         self.kind = self.tk.StringVar(value="PERSON")
-        self.ttk.Combobox(
+        self.kind_choice = self.ttk.Combobox(
             labels,
             textvariable=self.kind,
             values=("PERSON", "ORGANIZATION", "LOCATION"),
             state="readonly",
             width=16,
             font=(self.font, 10),
-        ).grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        )
+        self.kind_choice.grid(row=1, column=0, sticky="ew", padx=(0, 10))
+        self._scroll_over(self.kind_choice)
         self.private = self.tk.StringVar()
-        self.ttk.Entry(
+        self.private_entry = self.ttk.Entry(
             labels,
             textvariable=self.private,
             show="•",
             width=20,
             font=(self.font, 11),
-        ).grid(row=1, column=1, sticky="ew", padx=(0, 10))
+        )
+        self.private_entry.grid(row=1, column=1, sticky="ew", padx=(0, 10))
+        for key in ("<Return>", "<KP_Enter>"):
+            self.private_entry.bind(key, lambda _: self._register())
         self._button(
             labels,
             "Register",
@@ -1198,11 +1268,11 @@ class DesktopWindow:
             self.root.after_cancel(self.animation)
             self.animation = None
         self.loader.itemconfigure(self.arc, extent=0)
-        if self.pending and self.foreground:
+        if self.pending or self.controlling:
             self._animate()
 
     def _animate(self) -> None:
-        if self.closed or not self.pending or not self.foreground:
+        if self.closed or not (self.pending or self.controlling):
             self.animation = None
             self.loader.itemconfigure(self.arc, extent=0)
             return
@@ -1221,22 +1291,33 @@ class DesktopWindow:
         done: Callable[[Any], None] | None = None,
         *,
         foreground: bool = True,
+        control: bool = False,
+        cancellable: bool = False,
     ) -> None:
-        """Serialize work and keep status polling visually quiet."""
-        if (
-            self.closed
-            or self.pending
-            or self.recording is not None
-            or (not foreground and self.refreshing)
-        ):
+        """Run one job and one gateway action at a time, away from the UI thread.
+
+        Status reads share the gateway thread and stay visually quiet.
+        """
+        control = control or not foreground
+        busy = (
+            self.controlling if control else self.pending or self.recording is not None
+        )
+        if self.closed or busy or (not foreground and self.refreshing):
             return
-        if foreground:
-            self.pending = True
-            self.foreground = True
-            self._button_states()
-        else:
+        if not foreground:
             self.refreshing = True
-        if foreground:
+        else:
+            if control:
+                self.controlling = True
+            else:
+                self.pending = True
+                self.controller.cancelled.clear()
+                if cancellable:
+                    self.cancel_button.configure(state="normal")
+                    self.cancel_button.pack(
+                        side="right", padx=(12, 0), before=self.message
+                    )
+            self._button_states()
             self.notice_label.configure(foreground=_TEAL)
             self.notice.set(label)
             self.busy_text.configure(text="Working on this device…")
@@ -1245,9 +1326,13 @@ class DesktopWindow:
 
         def execute() -> None:
             try:
-                self.results.put((done, work(), None, foreground))
+                self.results.put((done, work(), None, foreground, control))
+            except CancelledError:
+                self.results.put(
+                    (None, "Cancelled. Nothing was saved.", None, foreground, control)
+                )
             except SettingsError as error:
-                self.results.put((done, None, str(error), foreground))
+                self.results.put((done, None, str(error), foreground, control))
             except Exception:
                 self.results.put(
                     (
@@ -1255,23 +1340,26 @@ class DesktopWindow:
                         None,
                         "The action failed. Check diagnostics and local configuration.",
                         foreground,
+                        control,
                     )
                 )
 
-        self.executor.submit(execute)
+        (self.control_executor if control else self.executor).submit(execute)
+
+    def _cancel(self) -> None:
+        self.controller.cancelled.set()
+        self.cancel_button.configure(state="disabled")
+        self.notice.set("Cancelling…")
 
     def _button_states(self) -> None:
+        busy = self.pending or self.recording is not None
         self.provider_choice.configure(
-            state="disabled"
-            if self.pending or self.recording is not None
-            else "readonly"
+            state="disabled" if self.controlling else "readonly"
         )
         for button in self.buttons:
-            button.configure(
-                state="disabled"
-                if self.pending or self.recording is not None
-                else "normal"
-            )
+            button.configure(state="disabled" if busy else "normal")
+        for button in self.control_buttons:
+            button.configure(state="disabled" if self.controlling else "normal")
         self.discard_recording.configure(
             state="normal"
             if self.recording is not None and not self.pending
@@ -1279,12 +1367,10 @@ class DesktopWindow:
         )
         if self.recording is not None and not self.pending:
             self.record_button.configure(state="normal")
-        self.source.configure(
-            state="disabled"
-            if self.recording is not None or (self.pending and self.foreground)
-            else "normal"
-        )
-        if self.pending:
+        self.source.configure(state="disabled" if busy else "normal")
+        if self.snapshot is None or not self.snapshot["names"]:
+            self.disable_names.configure(state="disabled")
+        if self.controlling:
             return
         running = self.gateway_state in {
             "running",
@@ -1306,13 +1392,18 @@ class DesktopWindow:
             self.enable_startup.configure(state="disabled")
         if self.startup_state in {"disabled", "checking", "unknown", "unsupported"}:
             self.disable_startup.configure(state="disabled")
-        if (
-            self.gateway_state in {"unsupported", "unknown", "checking"}
-            or self.startup_state != "disabled"
-        ):
+        blocked = ""
+        if self.gateway_state == "unsupported":
+            blocked = "Not available on this platform."
+        elif self.gateway_state == "unknown":
+            blocked = "Not available until the gateway status can be read."
+        elif self.startup_state == "unknown":
+            blocked = "Not available until login startup can be checked. See below."
+        elif self.startup_state in {"enabled", "inactive"}:
+            blocked = "Not available while login startup is registered. See below."
+        if blocked or "checking" in {self.gateway_state, self.startup_state}:
             self.apply_provider.configure(state="disabled")
-        if self.snapshot is None or not self.snapshot["names"]:
-            self.disable_names.configure(state="disabled")
+        self.provider_blocked.configure(text=blocked)
 
     def _update_snapshot(self, value: dict[str, Any]) -> None:
         if value == self.snapshot:
@@ -1344,6 +1435,11 @@ class DesktopWindow:
             if value.get("voice")
             else "Model not installed · Download once to enable voice"
         )
+        self.voice_button.configure(
+            text="Check or repair voice model"
+            if value.get("voice")
+            else "Download voice model"
+        )
         state = self.gateway_state = str(value["gateway"]["state"])
         running = state == "running"
         titles = {
@@ -1351,6 +1447,7 @@ class DesktopWindow:
             "unmanaged": "Gateway is offline",
             "stopped": "Gateway is stopped",
             "crashed": "Gateway needs a restart",
+            "failed": "Gateway could not start",
             "starting": "Starting gateway…",
             "stopping": "Stopping gateway…",
             "unresponsive": "Gateway is not responding",
@@ -1369,23 +1466,57 @@ class DesktopWindow:
                 "Active requests may be interrupted."
             ),
         }
-        tone = _TEAL if running else _MUTED
-        if state in {"unknown", "crashed", "unresponsive"}:
-            tone = _ERROR
-        self.gateway_title.configure(text=titles.get(state, "Gateway · " + state))
-        self.gateway_detail.configure(
-            text=details.get(state, "Checking the local gateway process.")
+        detail = gateway.get("detail") or details.get(
+            state, "Checking the local gateway process."
         )
+        if gateway.get("error") == "port_in_use":
+            detail = (
+                f"Another program is using port {gateway['port']}. Close it, or run "
+                "veil start --port NUMBER and connect your client to that port."
+            )
+        tone = _TEAL if running else _MUTED
+        if state in {"unknown", "crashed", "failed", "unresponsive"}:
+            tone = _ERROR
         readable = {"running": "Ready", "unmanaged": "Not started"}.get(
             state, state.title()
         )
+        side = "Gateway ready" if running else readable
+        if running and value.get("restart"):
+            tone = _WARN
+            readable = side = "Restart needed"
+            detail = (
+                "Your settings changed after the gateway started. Until you restart "
+                "it, newly added private details are not masked in your chats."
+            )
+        self.gateway_title.configure(text=titles.get(state, "Gateway · " + state))
+        self.gateway_detail.configure(text=detail)
         self.badge.configure(text="●  " + readable, foreground=tone)
-        self.side_status.configure(
-            text="●  " + ("Gateway ready" if running else readable), foreground=tone
+        self.side_status.configure(text="●  " + side, foreground=tone)
+        startup = value["startup"]
+        self.startup_state = startup["state"]
+        summary = self.startup_state.title()
+        label = "Login startup is " + self.startup_state
+        if self.startup_state == "enabled" and not startup.get("active", True):
+            self.startup_state = "inactive"
+            summary = "Not running"
+            label = "Registered but not running. Enable it again to retry."
+        elif startup.get("detail"):
+            label = "Login startup could not be checked: " + startup["detail"]
+        self.startup_summary.configure(text=summary)
+        self.startup_label.configure(
+            text=label,
+            foreground=_ERROR
+            if self.startup_state in {"inactive", "unknown"}
+            else _TEAL,
         )
-        self.startup_state = value["startup"]["state"]
-        self.startup_summary.configure(text=self.startup_state.title())
-        self.startup_label.configure(text="Login startup is " + self.startup_state)
+        problem = value.get("problem")
+        if problem:
+            self.settings_problem.configure(text="Settings problem: " + problem)
+            self.settings_problem.pack(
+                anchor="w", pady=(10, 0), before=self.startup_summary.master
+            )
+        else:
+            self.settings_problem.pack_forget()
         self.names_summary.configure(
             text="Unknown"
             if value["names"] is None
@@ -1420,13 +1551,29 @@ class DesktopWindow:
     def _receive(self) -> None:
         if self.closed:
             return
+        if self.summoned.is_set():
+            self.summoned.clear()
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+        progress = self.controller.progress
+        if self.pending and progress is not None:
+            received, total = (round(size / 1_000_000) for size in progress)
+            self.busy_text.configure(text=f"Downloaded {received} of {total} MB")
         try:
-            done, value, error, foreground = self.results.get_nowait()
+            done, value, error, foreground, control = self.results.get_nowait()
         except queue.Empty:
             pass
         else:
-            self._complete(done, value, error, foreground)
-        self.receiver = self.root.after(40, self._receive)
+            try:
+                self._complete(done, value, error, foreground, control)
+            except Exception:
+                # One result that cannot be shown must not block later ones.
+                self.notice_label.configure(foreground=_ERROR)
+                self.notice.set("The result could not be shown. Try again.")
+        finally:
+            if not self.closed:
+                self.receiver = self.root.after(40, self._receive)
 
     def _complete(
         self,
@@ -1434,21 +1581,26 @@ class DesktopWindow:
         value: Any,
         error: str | None,
         foreground: bool,
+        control: bool = False,
     ) -> None:
         if foreground:
-            self.pending = False
-            self.foreground = False
-            if self.animation is not None:
-                self.root.after_cancel(self.animation)
-                self.animation = None
-            self.loader.itemconfigure(self.arc, extent=0)
-            self.busy_text.configure(text="")
+            if control:
+                self.controlling = False
+            else:
+                self.pending = False
+                self.cancel_button.pack_forget()
+            if not (self.pending or self.controlling):
+                if self.animation is not None:
+                    self.root.after_cancel(self.animation)
+                    self.animation = None
+                self.loader.itemconfigure(self.arc, extent=0)
+                self.busy_text.configure(text="")
             self._button_states()
         else:
             self.refreshing = False
-            # The queued read predates the action. Its result must not reset an
-            # active loader, unlock controls, or overwrite a recording timer.
-            if self.pending or self.recording is not None:
+            # The queued read predates the gateway action. Its result must not
+            # show an outdated state or unlock controls.
+            if self.controlling:
                 return
         if error:
             if foreground or self.snapshot is None:
@@ -1461,6 +1613,7 @@ class DesktopWindow:
                         "startup": {"state": "unknown"},
                         "names": None,
                         "registrations": None,
+                        "problem": error,
                     }
                 )
         elif done:
@@ -1481,6 +1634,7 @@ class DesktopWindow:
         self.submit(
             lambda: self.controller.gateway(operation),
             f"{labels[operation]} gateway…",
+            control=True,
         )
 
     def _apply_provider(self) -> None:
@@ -1494,6 +1648,7 @@ class DesktopWindow:
             lambda: self.controller.provider(mode),
             "Applying provider and restarting gateway…",
             applied,
+            control=True,
         )
 
     def _choose_model(self) -> None:
@@ -1508,22 +1663,48 @@ class DesktopWindow:
             )
 
     def _register(self) -> None:
-        if self.pending:
+        if self.pending or self.recording is not None:
             return
         kind, value = self.kind.get(), self.private.get()
-        self.private.set("")
+
+        def saved(message: str) -> None:
+            if self.private.get() == value:
+                self.private.set("")
+            self.notice_label.configure(foreground=_TEAL)
+            self.notice.set(message)
+
         self.submit(
             lambda: self.controller.register(kind, value),
             "Saving private registration…",
+            saved,
         )
 
-    def _example(self) -> None:
-        self._clear_preview()
-        self.source.insert(
-            "1.0", "Please send the draft to jane@example.com before Friday."
+    def _may_replace_text(self) -> bool:
+        """Ask before replacing text the user typed or corrected."""
+        text = self.source.get("1.0", "end-1c")
+        if not text.strip() or text == self.inserted:
+            return True
+        return bool(
+            self.messagebox.askyesno(
+                "Replace your text?",
+                "This replaces the text in Original, and Undo cannot bring it back.",
+                parent=self.root,
+                default="no",
+            )
         )
-        self._set_output("")
+
+    def _insert_text(self, text: str) -> None:
+        self.source.delete("1.0", "end")
+        self.source.insert("1.0", text)
+        self.source.edit_reset()
+        self.inserted = self.source.get("1.0", "end-1c")
         self.source.focus_set()
+
+    def _example(self) -> None:
+        if not self._may_replace_text():
+            return
+        self._clear_preview()
+        self._insert_text("Please send the draft to jane@example.com before Friday.")
 
     def _import_pdf(self) -> None:
         self._import_document(scan=False)
@@ -1548,14 +1729,12 @@ class DesktopWindow:
                 else [("PDF documents", "*.pdf")]
             ),
         )
-        if not selected:
+        if not selected or not self._may_replace_text():
             return
         self._set_output("")
 
         def show(document: PDFText | OCRText) -> None:
-            self.source.delete("1.0", "end")
-            self.source.insert("1.0", document.text)
-            self.source.edit_reset()
+            self._insert_text(document.text)
             self.pdf_detail.configure(text=document.summary)
             self.notice_label.configure(foreground=_TEAL)
             self.notice.set(
@@ -1565,7 +1744,6 @@ class DesktopWindow:
                 else "PDF text is ready. Review it, then choose Preview masking. "
                 "The original PDF is unchanged."
             )
-            self.source.focus_set()
 
         self.submit(
             lambda: (
@@ -1577,20 +1755,18 @@ class DesktopWindow:
             if scan
             else "Reading PDF text on this device…",
             show,
+            cancellable=True,
         )
 
     def _show_voice(self, document: VoiceText) -> None:
         self.source.configure(state="normal")
-        self.source.delete("1.0", "end")
-        self.source.insert("1.0", document.text)
-        self.source.edit_reset()
+        self._insert_text(document.text)
         self.pdf_detail.configure(text=document.summary)
         self.notice_label.configure(foreground=_TEAL)
         self.notice.set(
             "Voice text is ready. Correct misheard details, then preview masking. "
             "The original audio has not been uploaded or changed."
         )
-        self.source.focus_set()
 
     def _import_audio(self) -> None:
         if self.pending or self.recording is not None:
@@ -1605,12 +1781,13 @@ class DesktopWindow:
                 )
             ],
         )
-        if selected:
+        if selected and self._may_replace_text():
             self._set_output("")
             self.submit(
                 lambda: self.controller.import_audio(Path(selected)),
                 "Transcribing audio on this device…",
                 self._show_voice,
+                cancellable=True,
             )
 
     def _record_voice(self) -> None:
@@ -1623,7 +1800,10 @@ class DesktopWindow:
                 lambda: self.controller.transcribe_recording(recording),
                 "Microphone stopped. Transcribing on this device…",
                 self._show_voice,
+                cancellable=True,
             )
+            return
+        if not self._may_replace_text():
             return
         self._set_output("")
 
@@ -1739,13 +1919,19 @@ class DesktopWindow:
             output.focus_set()
             self.notice.set("Local diagnostics are ready.")
 
-        self.submit(self.controller.diagnostics, "Running local diagnostics…", show)
+        self.submit(
+            self.controller.diagnostics,
+            "Running local diagnostics…",
+            show,
+            cancellable=True,
+        )
 
     def close(self) -> None:
         """Cancel timers and UI callbacks without stopping the gateway."""
         if self.closed:
             return
         self.closed = True
+        self.controller.cancelled.set()
         with self.record_lock:
             recording, self.recording = self.recording, None
         if recording is not None:
@@ -1762,7 +1948,19 @@ class DesktopWindow:
             if callback is not None:
                 self.root.after_cancel(callback)
         self.executor.shutdown(wait=False, cancel_futures=True)
+        self.control_executor.shutdown(wait=False, cancel_futures=True)
         self.root.destroy()
+
+    def listen(self, source: int) -> None:
+        """Come forward whenever the menu-bar icon writes to this pipe."""
+
+        def read() -> None:
+            # Unbuffered, because a buffered read would block interpreter exit.
+            with contextlib.suppress(OSError):
+                while os.read(source, 64):
+                    self.summoned.set()
+
+        threading.Thread(target=read, name="veil-summon", daemon=True).start()
 
     def run(self) -> int:
         """Read status, then run the native event loop."""

@@ -12,13 +12,14 @@ import os
 import stat
 import subprocess
 import sys
+import threading
 import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 from .gateway.config import SettingsError
-from .runtime import command
+from .runtime import command, run_worker, valid_text
 from .voice_model import model_ready, require_voice, validate_model
 
 MAX_BYTES = 50 * 1024 * 1024
@@ -35,9 +36,16 @@ _ERRORS = {
     "duration": "Voice import accepts up to 5 minutes. Choose a shorter recording.",
     "streams": "Choose an audio-only file with one audio track.",
     "empty": "No speech was recognized. Try a clearer recording.",
+    "silent": (
+        "The audio is completely silent. If you recorded it, check the microphone "
+        "and its permission in your system's privacy settings."
+    ),
     "text": "The transcript exceeds 32768 characters. Choose a shorter recording.",
     "timeout": "Local transcription timed out. Choose a shorter recording.",
-    "model": "Could not load the local voice model. Check its installation.",
+    "model": (
+        "Could not load the local voice model. Repair it in Settings or run "
+        "veil voice setup."
+    ),
     "engine": "Local transcription failed. No partial transcript was returned.",
 }
 
@@ -78,12 +86,16 @@ def _source(path: Path) -> bytes:
     return source
 
 
-def transcribe_file(path: Path, data_dir: Path) -> VoiceText:
+def transcribe_file(
+    path: Path, data_dir: Path, cancelled: threading.Event | None = None
+) -> VoiceText:
     """Read a local audio file without modifying or uploading it."""
-    return transcribe_audio(_source(path), data_dir)
+    return transcribe_audio(_source(path), data_dir, cancelled)
 
 
-def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
+def transcribe_audio(
+    source: bytes, data_dir: Path, cancelled: threading.Event | None = None
+) -> VoiceText:
     """Transcribe in a disposable process using an already installed model."""
     require_voice()
     if not model_ready(data_dir):
@@ -101,13 +113,12 @@ def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
         }
     )
     try:
-        result = subprocess.run(
+        result = run_worker(
             command("voice", str(data_dir.absolute())),
-            input=source,
-            capture_output=True,
-            timeout=TIMEOUT,
+            source,
+            TIMEOUT,
+            cancelled=cancelled,
             env=environment,
-            check=False,
         )
     except subprocess.TimeoutExpired:
         raise SettingsError(_ERRORS["timeout"]) from None
@@ -131,7 +142,7 @@ def transcribe_audio(source: bytes, data_dir: Path) -> VoiceText:
         raise
     except (ValueError, KeyError, TypeError, AttributeError):
         raise SettingsError(_ERRORS["engine"]) from None
-    return VoiceText(text, float(seconds))
+    return VoiceText(valid_text(text), float(seconds))
 
 
 def _decode(source: bytes) -> Any:
@@ -172,7 +183,7 @@ def _transcribe(source: bytes, data_dir: Path) -> dict[str, str | float]:
     deadline = time.monotonic() + 150
     audio = _decode(source)
     if not audio.any():
-        return {"error": "empty"}
+        return {"error": "silent"}
     try:
         folder = validate_model(data_dir)
         whisper = importlib.import_module("faster_whisper")

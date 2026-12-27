@@ -18,8 +18,10 @@ Alternatively, open **Settings → Voice transcription on this device → Downlo
 voice model**. This explicit action downloads about 75 MB of public model assets
 from [Systran's faster-whisper-tiny.en repository](https://huggingface.co/Systran/faster-whisper-tiny.en).
 Veil pins revision `0d3d19a32d3338f10357c0889762bd8d64bbdeba` and checks each file's
-size and SHA-256 hash. Partial downloads are discarded. Existing incomplete or
-modified installations are refused rather than overwritten.
+size and SHA-256 hash. Partial downloads are discarded, and a download stops only
+when it stalls or you cancel it. Running setup again, or **Check or repair voice
+model** in Settings, replaces a damaged or incomplete model once its replacement
+is verified. A `voice-model` folder that holds any other file is never replaced.
 
 The files live in your selected Veil data folder's `voice-model` directory.
 `veil voice status` reports whether the expected model files are installed;
@@ -46,6 +48,8 @@ In **Masking preview**:
 2. Choose **Stop & transcribe** when finished, or **Discard** to stop and forget
    the capture. Recording stops automatically after five minutes. Closing the
    window stops and discards an active capture, including one still opening.
+   A completely silent recording usually means that the microphone is muted or
+   its permission is off in the system's privacy settings.
 3. Review the editable transcript in **Your original text**. Correct names,
    spelling, capitalization, numbers, and dictated email addresses.
 4. Choose **Preview masking**, then review the masked output before sharing it.

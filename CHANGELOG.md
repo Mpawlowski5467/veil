@@ -46,6 +46,29 @@
 - Record exact source provenance and consistent candidate/build versions in
   Mac artifacts; reject mismatched installed wheels before packaging.
 
+### Desktop app fixes
+
+- Fix page shortcuts on macOS and clicks with NumLock on, trackpad and wheel
+  scrolling, Select All, Return in the private-value field, and a button and
+  footer line that were cut off.
+- Cancel an import, transcription, model download, or diagnostics run. Gateway
+  and login-startup controls now work while one runs, and closing the window
+  ends it. Workers no longer keep running after an interruption.
+- Show why the gateway stopped or login startup is unknown, name a settings file
+  that cannot be read, and say when a restart is needed to apply saved settings.
+- Repair a damaged or incomplete voice model from Settings or `veil voice setup`,
+  only when its folder holds nothing else. Show download progress, let slow
+  connections finish, and point to the microphone when a recording is silent.
+- Read PDFs with small errors and say that text may be missing, and accept images
+  whose photo metadata is unreadable. Bad characters in imported text no longer
+  stop the window from responding.
+- Say when a label such as `[FIG_2]` is what stops `veil mask` or a preview.
+- Ask before an example, import, or recording replaces typed text, and keep a
+  private value in its field until it is saved.
+- Keep a menu-bar error visible until an action succeeds or the gateway changes,
+  bring the open controls window forward instead of opening another, and update
+  the macOS icon on the main thread.
+
 ### 1.0.0rc1 — feature freeze and local macOS candidate
 
 - Freeze the existing desktop, startup, name recognition, PDF, OCR, local voice,

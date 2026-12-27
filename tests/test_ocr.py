@@ -3,9 +3,12 @@
 import io
 import json
 import os
+import re
 import shutil
+import struct
 import subprocess
 import sys
+import types
 from pathlib import Path
 
 import pytest
@@ -62,6 +65,66 @@ def test_supported_image_formats(images, recognize, format_name):
     with images.new("RGB", (100, 100), "white") as image:
         image.save(buffer, format=format_name)
     assert ocr._scan(buffer.getvalue())["pages"] == 1
+    assert len(recognize) == 1
+
+
+@pytest.mark.parametrize("format_name", ["PNG", "JPEG", "WEBP"])
+@pytest.mark.parametrize("damage", ["cut short", "wrong header"])
+def test_unreadable_photo_metadata_does_not_refuse_the_image(
+    images, tmp_path, monkeypatch, format_name, damage
+):
+    """Run the real worker's warning rules around damaged EXIF data."""
+    if damage == "cut short":
+        # The header promises five entries, and the first one is incomplete.
+        exif = b"II*\0" + struct.pack("<IHHHII", 8, 5, 0x0112, 3, 1, 1)[:-2]
+    else:
+        exif = b"XX??" + bytes(20)
+    buffer = io.BytesIO()
+    with images.new("RGB", (100, 80), "white") as image:
+        image.save(buffer, format=format_name, exif=b"Exif\0\0" + exif)
+    monkeypatch.setattr(ocr, "_recognize", lambda *_: "jane@example.com")
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=buffer))
+    buffer.seek(0)
+    output = io.StringIO()
+    monkeypatch.setattr(sys, "stdout", output)
+    assert ocr._worker() == 0
+    assert json.loads(output.getvalue())["text"] == "jane@example.com"
+
+
+@pytest.mark.parametrize("size", [(101, 100), (300, 100)])
+def test_worker_still_refuses_oversized_images(images, monkeypatch, size):
+    # Pillow only warns up to twice the limit, and raises above it.
+    buffer = io.BytesIO()
+    with images.new("RGB", size, "white") as image:
+        image.save(buffer, format="PNG")
+    buffer.seek(0)
+    output = io.StringIO()
+    monkeypatch.setattr(ocr, "MAX_PIXELS", 10_000)
+    monkeypatch.setattr(ocr, "_recognize", lambda *_: pytest.fail("recognized"))
+    monkeypatch.setattr(sys, "stdin", types.SimpleNamespace(buffer=buffer))
+    monkeypatch.setattr(sys, "stdout", output)
+    assert ocr._worker() == 2
+    assert json.loads(output.getvalue()) == {"error": "pixels"}
+
+
+def test_cut_off_image_is_still_refused(images, recognize):
+    buffer = io.BytesIO()
+    with images.effect_noise((200, 200), 50) as image:
+        image.save(buffer, format="PNG")
+    with pytest.raises((OSError, SyntaxError)):
+        ocr._scan(buffer.getvalue()[: buffer.tell() // 2])
+    assert not recognize
+
+
+def test_slightly_damaged_pdf_is_rendered(renderer, recognize):
+    pdf = pytest.importorskip("pypdf")
+    writer = pdf.PdfWriter()
+    writer.add_blank_page(width=100, height=100)
+    buffer = io.BytesIO()
+    writer.write(buffer)
+    source = re.sub(rb"(/Size \d+)", rb"\1 \1", buffer.getvalue())
+    assert source != buffer.getvalue()
+    assert ocr._scan(source)["pages"] == 1
     assert len(recognize) == 1
 
 
@@ -206,9 +269,7 @@ def test_invalid_worker_output_is_private(tmp_path, monkeypatch, payload):
     path = tmp_path / "private.png"
     path.write_bytes(b"fictional")
     monkeypatch.setattr(
-        ocr.subprocess,
-        "run",
-        lambda *a, **k: subprocess.CompletedProcess([], 0, payload),
+        ocr, "run_worker", lambda *a, **k: subprocess.CompletedProcess([], 0, payload)
     )
     with pytest.raises(SettingsError, match="Could not scan") as error:
         ocr.extract_ocr(path)
@@ -223,7 +284,7 @@ def test_timeout_is_private_and_does_not_create_session(tmp_path, monkeypatch, c
     def timeout(*a, **k):
         raise subprocess.TimeoutExpired("private.png", 120, output=b"private text")
 
-    monkeypatch.setattr(ocr.subprocess, "run", timeout)
+    monkeypatch.setattr(ocr, "run_worker", timeout)
     data = tmp_path / "absent"
     assert (
         cli.main(

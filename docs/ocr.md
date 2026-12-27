@@ -28,7 +28,8 @@ does not import Pillow, PDFium, pypdf, or Vision.
 Open **Masking preview → Import file… → Scan PDF or image…** and select a local file. The logo
 loader runs while recognition happens in a disposable process. All PDF pages
 are rendered, so a selectable header does not hide scanned content underneath.
-Image orientation metadata is applied; transparency is composited on white.
+Image orientation metadata is applied when it can be read; transparency is
+composited on white.
 
 Correct misread text in **Your original text**, then choose **Preview masking**.
 OCR can miss whole regions or alter names, email addresses, numbers, and secrets.

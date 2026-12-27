@@ -5,8 +5,17 @@ from __future__ import annotations
 import importlib
 import io
 import sys
+from collections.abc import Callable
 from importlib.resources import files
 from typing import Any
+
+
+def on_main_thread(work: Callable[[], None]) -> None:
+    """Change the icon where macOS requires it; other backends do this themselves."""
+    if sys.platform == "darwin":
+        importlib.import_module("PyObjCTools.AppHelper").callAfter(work)
+    else:
+        work()
 
 
 def create_tray_icon(pystray: Any, title: str, menu: Any) -> Any:

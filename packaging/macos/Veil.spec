@@ -30,6 +30,7 @@ a = Analysis(
         "tkinter", "tkinter.ttk", "tkinter.filedialog", "PIL.Image", "PIL.ImageTk",
         "pystray._darwin", "spacy", "pypdf", "pypdfium2", "Vision", "Quartz",
         "Foundation", "AppKit", "faster_whisper", "sounddevice", "_sounddevice_data",
+        "PyObjCTools.AppHelper", "PIL.ImageOps", "numpy", "objc", "pystray",
     ],
     hookspath=[],
     runtime_hooks=[],
