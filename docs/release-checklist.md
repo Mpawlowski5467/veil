@@ -29,7 +29,7 @@ Windows background service management is explicitly outside the current scope.
 - Run native Tk event-loop and tray checks on macOS/Linux/Windows, Python 3.14.
 
 CI uploads wheel/source distributions as `veil-distributions-from-*`. These are review
-artifacts, not a PyPI release. Download artifacts only from the intended commit's
+artifacts, not a release. Download artifacts only from the intended commit's
 successful run. Never include personal logs, credentials, vaults, or transcripts.
 
 ## External beta protocol — participants still needed
@@ -101,22 +101,11 @@ Changing the client version recorded in the compatibility matrix requires an
 actual observed check with that version. A selected live smoke suite does not
 advance the full Claude request census or validate every model/feature.
 
-### PyPI
+### Where Veil is published
 
-The package name is `veil-mask`. **Nothing is on PyPI yet.** The
-[publish workflow](../.github/workflows/publish.yml) is skipped until a maintainer
-completes this setup once:
-
-1. On PyPI, add a *pending trusted publisher*: project `veil-mask`, this repository,
-   workflow `publish.yml`, environment `pypi`. This needs no password or token here.
-   Only the first upload claims the name.
-2. On GitHub, create the environment `pypi` and require your own approval for it.
-3. On GitHub, set the repository variable `PYPI_PUBLISHING` to `enabled`.
-
-Then, for each release, start **Publish to PyPI** with the tag of a published GitHub
-release. It uploads that release's files unchanged. PyPI never accepts the same version
-twice, so check the release first. After the first upload, change
-[the install guide](install.md), which says that Veil is not on PyPI.
+GitHub is the only channel. **Veil is not on PyPI**, so the name `veil-mask` is
+not reserved there and someone else could use it. Every install command in the docs and
+release notes must include the GitHub address, as in [the install guide](install.md).
 
 ## Stable contracts and upgrade policy
 
@@ -129,8 +118,7 @@ that every future client release works. Pre-1.0 changes remain possible.
 Follow [upgrade and rollback](upgrading.md). Prepare release notes, checksums,
 license/source distributions, an install command for each OS, and updated
 compatibility/detection results. Tag and publish only the exact verified commit;
-never rename a tag to silently replace an artifact. The PyPI workflow is prepared
-but switched off.
+never rename a tag to silently replace an artifact.
 
 ## Required human gates before 1.0
 

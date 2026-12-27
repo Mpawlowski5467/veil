@@ -52,8 +52,9 @@
   documentation, changelog, and issues.
 - Add tested Python examples for async calls, streams, message lists, and JSON, and
   declare the types of `ShieldError.stage` and `ShieldError.warnings`.
-- Build release files from a version tag and attach them to a draft release. A PyPI
-  workflow is prepared but switched off; nothing has been published there.
+- Build release files from a version tag and attach them to a draft release.
+- Install from GitHub: Veil is not on PyPI. The install guide gives the commands,
+  including how to update, and messages about a missing extra link to it.
 - Start the menu-bar icon in the Mac app's build test, and sign the app with the
   microphone entitlement that a Developer ID build needs.
 - Point beta testers to the published 0.6.0b2, since the candidate is not public.

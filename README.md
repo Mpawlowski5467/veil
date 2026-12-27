@@ -159,7 +159,8 @@ goes before the subcommand. [Registration and removal](docs/entities.md).
 
 ## Use Veil in Python
 
-This example runs locally without an API key:
+[Install Veil from GitHub](docs/install.md); it is not on PyPI. This example runs locally
+without an API key:
 
 ```python
 from veil import Shield

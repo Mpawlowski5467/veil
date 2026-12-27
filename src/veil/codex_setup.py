@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from . import _windows
+from ._extras import extra_hint
 from .codex import Auth, provider_configuration
 from .gateway.config import SettingsError, load_settings, prepare_data_dir
 
@@ -45,9 +46,7 @@ def parse_toml(text: str) -> Any:
     try:
         import tomlkit
     except ImportError:
-        raise SettingsError(
-            "Codex setup needs the optional 'veil-mask[desktop]' extra"
-        ) from None
+        raise SettingsError(f"Codex setup needs {extra_hint('desktop')}") from None
     try:
         return tomlkit.parse(text)
     except (ValueError, TypeError):
